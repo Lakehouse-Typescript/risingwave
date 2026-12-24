@@ -1,0 +1,149 @@
+# Rows that go from one group to another within a statement, under operators that
+# keep something for each group. The views do not always show the group.
+
+statement ok
+set rw_implicit_flush = true;
+
+statement ok
+create table players (id int primary key, team int, score int);
+
+statement ok
+create table teams (team int primary key, name varchar);
+
+statement ok
+insert into teams values (0, 'red'), (1, 'blue');
+
+statement ok
+insert into players values (1, 0, 10), (2, 1, 20), (3, 0, 5), (4, 1, 7);
+
+statement ok
+create materialized view best as select id, score from
+	(select *, row_number() over (partition by team order by score desc) as rn from players) as x where rn = 1;
+
+statement ok
+create materialized view ranked as select id, r from
+	(select *, rank() over (partition by team order by score desc) as r from players) as x where r <= 2;
+
+statement ok
+create materialized view first_of_team as select distinct on (team) id, score from players order by team, score;
+
+statement ok
+create materialized view named as select t.name, b.id, b.score from teams t join lateral
+	(select id, score from players p where p.team = t.team order by score desc limit 1) b on true;
+
+statement ok
+create materialized view over_best as select id, sum(score) over (partition by 1::int order by id) as s from best;
+
+statement ok
+create materialized view closest as select p.id, q.id as other from players p
+	asof left join players q on p.team = q.team and p.score > q.score;
+
+query II rowsort
+select * from best;
+----
+1 10
+2 20
+
+statement ok
+update players set team = 1 - team;
+
+query II rowsort
+select * from best;
+----
+1 10
+2 20
+
+query II rowsort
+select * from ranked;
+----
+1 1
+2 1
+3 2
+4 2
+
+query II rowsort
+select * from first_of_team;
+----
+3 5
+4 7
+
+query TII rowsort
+select * from named;
+----
+blue 1 10
+red 2 20
+
+query II rowsort
+select * from over_best;
+----
+1 10
+2 30
+
+query II rowsort
+select * from closest;
+----
+1 3
+2 4
+3 NULL
+4 NULL
+
+statement ok
+update players set team = case id when 1 then null when 4 then 0 else team end, score = score + 1;
+
+query II rowsort
+select * from best;
+----
+1 11
+2 21
+3 6
+
+query TII rowsort
+select * from named;
+----
+blue 3 6
+red 2 21
+
+query II rowsort
+select * from closest;
+----
+1 NULL
+2 4
+3 NULL
+4 NULL
+
+statement ok
+update players set team = 1 - coalesce(team, 1);
+
+query II rowsort
+select * from best;
+----
+1 11
+2 21
+
+query II rowsort
+select * from ranked;
+----
+1 1
+2 1
+3 2
+4 2
+
+query II rowsort
+select * from over_best;
+----
+1 11
+2 32
+
+query II rowsort
+select * from closest;
+----
+1 3
+2 4
+3 NULL
+4 NULL
+
+statement ok
+drop table players cascade;
+
+statement ok
+drop table teams;

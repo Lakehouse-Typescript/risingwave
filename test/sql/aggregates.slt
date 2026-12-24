@@ -1,0 +1,211 @@
+statement ok
+create table t (g int, v int, n numeric, s varchar)
+
+statement ok
+insert into t values (1, 10, 1.0, 'b'), (1, 20, 1.00, 'a'), (1, null, null, null), (2, 5, 2.5, 'c'), (3, null, null, null)
+
+statement ok
+flush
+
+query rowsort
+select g, count(*), count(v), sum(v), avg(v), min(v), max(v), min(s), max(s), sum(n) from t group by g
+----
+1 3 2 30 15 10 20 a b 2.00
+2 1 1 5 5 5 5 c c 2.5
+3 1 0 NULL NULL NULL NULL NULL NULL NULL
+
+query
+select count(*), count(v), sum(v), avg(v), min(v), bool_and(v > 1), string_agg(s, ','), array_agg(v), jsonb_agg(v), jsonb_object_agg(s, v) from t where g > 100
+----
+0 0 NULL NULL NULL NULL NULL NULL [] {}
+
+query rowsort
+select g, string_agg(s, ',' order by s desc), array_agg(v order by v), jsonb_agg(v order by v), count(distinct v), sum(distinct v) from t group by g
+----
+1 b,a {10,20,NULL} [10, 20, null] 2 30
+2 c {5} [5] 1 5
+3 NULL {NULL} [null] 0 NULL
+
+query rowsort
+select g, sum(v) filter (where v > 5), count(*) filter (where s is null) from t group by g
+----
+1 30 1
+2 NULL 0
+3 NULL 1
+
+query rowsort
+select g, stddev_pop(v), var_samp(v), bit_or(v), bool_or(v > 15), first_value(s order by s), last_value(s order by s) from t group by g
+----
+1 5.000000000000000000000000000 50 30 t a NULL
+2 0 NULL 5 f c c
+3 NULL NULL NULL NULL NULL NULL
+
+query
+select percentile_cont(0.5) within group (order by v), percentile_disc(0.5) within group (order by v), mode() within group (order by g) from t
+----
+10 10 1
+
+query rowsort
+select g, s, sum(v), grouping(g, s) from t group by grouping sets ((g), (s), ())
+----
+1 NULL 30 1
+2 NULL 5 1
+3 NULL NULL 1
+NULL NULL 35 3
+NULL NULL NULL 2
+NULL a 20 2
+NULL b 10 2
+NULL c 5 2
+
+query rowsort
+select g, count(*) from t group by g having sum(v) > 5
+----
+1 3
+
+query rowsort
+select distinct g % 2 from t
+----
+0
+1
+
+query rowsort
+select distinct on (g) g, v from t order by g, v
+----
+1 10
+2 5
+3 NULL
+
+statement error
+select g, v from t group by g
+
+statement error
+select sum(s) from t
+
+# Window functions
+
+query rowsort
+select g, v, row_number() over (partition by g order by v), rank() over (order by g), dense_rank() over (order by g), lag(v) over (partition by g order by v), lead(v, 1) over (partition by g order by v) from t
+----
+1 10 1 1 1 NULL 20
+1 20 2 1 1 10 NULL
+1 NULL 3 1 1 20 NULL
+2 5 1 4 2 NULL NULL
+3 NULL 1 5 3 NULL NULL
+
+query rowsort
+select v, sum(v) over (order by v rows between 1 preceding and current row), sum(v) over (order by v rows between unbounded preceding and unbounded following), first_value(v) over (order by v) from t where v is not null
+----
+10 15 35 5
+20 30 35 5
+5 5 35 5
+
+query rowsort
+select v, count(*) over (order by v range between 5 preceding and 5 following) from t where v is not null
+----
+10 2
+20 1
+5 2
+
+query rowsort
+select g, v from (select *, row_number() over (partition by g order by v desc nulls last) as r from t) where r = 1
+----
+1 20
+2 5
+3 NULL
+
+# Set operations
+
+query rowsort
+select g from t union select 9
+----
+1
+2
+3
+9
+
+query rowsort
+select g from t union all select 1
+----
+1
+1
+1
+1
+2
+3
+
+query rowsort
+select g from t except select 1
+----
+2
+3
+
+query rowsort
+select g from t intersect select 1
+----
+1
+
+query
+select g, v from t order by v desc nulls last, g limit 2 offset 1
+----
+1 10
+2 5
+
+# Subqueries
+
+query rowsort
+select g, (select max(v) from t i where i.g = o.g) from (select distinct g from t) o
+----
+1 20
+2 5
+3 NULL
+
+query rowsort
+select g, v from t o where exists (select 1 from t i where i.g = o.g and i.v > o.v)
+----
+1 10
+
+query rowsort
+select g from t where v = (select max(v) from t)
+----
+1
+
+statement error
+select (select v from t where v is not null)
+
+query rowsort
+select x.g, y.v from (select distinct g from t) x, lateral (select v from t where t.g = x.g order by v desc nulls last limit 1) y
+----
+1 20
+2 5
+3 NULL
+
+query rowsort
+with recursive_free as (select g, count(*) as c from t group by g), two as (select * from recursive_free where c > 1) select * from two
+----
+1 3
+
+query
+select * from generate_series(1, 10, 4)
+----
+1
+5
+9
+
+query rowsort
+select g, unnest(array[g, g * 10]) from (select distinct g from t)
+----
+1 1
+1 10
+2 2
+2 20
+3 3
+3 30
+
+query
+select * from unnest(array['a', 'b']) with ordinality
+----
+a 1
+b 2
+
+statement ok
+drop table t

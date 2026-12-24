@@ -1,0 +1,17 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+	"files": { "includes": ["src/**", "test/**", "conformance/**", "bench/**", "scripts/**", "*.json", "!package-lock.json", "!dist"] },
+	"formatter": { "enabled": true, "indentStyle": "tab", "lineWidth": 140 },
+	"javascript": { "formatter": { "quoteStyle": "double" } },
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"style": { "noNonNullAssertion": "off", "useNodejsImportProtocol": "error", "useImportType": "error" },
+			"suspicious": { "noAssignInExpressions": "off", "noShadowRestrictedNames": "off" },
+			"correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" }
+		}
+	},
+	"overrides": [{ "includes": ["conformance/**"], "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } } }],
+	"assist": { "actions": { "source": { "organizeImports": "on" } } }
+}

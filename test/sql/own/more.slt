@@ -1,0 +1,161 @@
+# What this engine can do and RisingWave cannot, or does in another way.
+
+statement ok
+prepare p as select $1::int + 1
+
+query
+execute p(41)
+----
+42
+
+statement ok
+deallocate p
+
+statement error
+execute p(1)
+
+query
+select tumble_start(null::timestamp, interval '1 minute') is null
+----
+t
+
+statement ok
+create function plus(a int, b int) returns int language sql as $$ select a + b $$
+
+statement ok
+create function twice(x int) returns int language sql as 'select plus($1, x)'
+
+query
+select twice(21)
+----
+42
+
+statement ok
+set rw_implicit_flush = true
+
+statement ok
+create table t (id int primary key, a int, b int)
+
+# A window function over all rows, a cross join, and an outer join with a condition that is not an equality
+
+statement ok
+create materialized view w as select id, sum(a) over (order by id) as s from t
+
+statement ok
+create materialized view x as select l.id as l, r.id as r from t l cross join (select id from t where a > 15) r
+
+statement ok
+create materialized view o as select l.id as l, r.id as r from t l left join t r on l.a < r.b
+
+statement ok
+insert into t values (1, 10, 5), (2, 20, 15), (3, 30, 25)
+
+query rowsort
+select * from w
+----
+1 10
+2 30
+3 60
+
+query rowsort
+select * from x
+----
+1 2
+1 3
+2 2
+2 3
+3 2
+3 3
+
+query rowsort
+select * from o
+----
+1 2
+1 3
+2 3
+3 NULL
+
+statement ok
+delete from t where id = 2
+
+query rowsort
+select * from w
+----
+1 10
+3 40
+
+query rowsort
+select * from x
+----
+1 3
+3 3
+
+query rowsort
+select * from o
+----
+1 3
+3 NULL
+
+# Aggregates over groups that have lost all their values are NULL
+
+statement ok
+create table g (k int, id int primary key, f double precision, b boolean, i int)
+
+statement ok
+create materialized view ga as select k, sum(f) as f, bool_and(b) as a, bool_or(b) as o, bit_xor(i) as x, count(*) as n from g group by k
+
+statement ok
+insert into g values (1, 1, 1.5, true, 3), (1, 2, null, null, null)
+
+statement ok
+delete from g where id = 1
+
+query
+select * from ga
+----
+1 NULL NULL NULL NULL 1
+
+# The variance of numbers whose squares do not fit into an integer
+
+statement ok
+insert into g values (2, 3, null, null, 2000000), (2, 4, null, null, 1000000)
+
+query
+select var_pop(i) from g
+----
+250000000000
+
+# A full join of rows that are NULL in all columns
+
+statement ok
+create table p (id int primary key, v int)
+
+statement ok
+create table q (id int primary key, v int)
+
+statement ok
+create materialized view fj as select l.v as l, r.v as r, l.x as lx, r.y as ry from (select v, 1 as x from p) l full join (select v, 2 as y from q) r on l.v = r.v
+
+statement ok
+insert into p values (1, null)
+
+statement ok
+insert into q values (1, null)
+
+query rowsort
+select * from fj
+----
+NULL NULL 1 NULL
+NULL NULL NULL 2
+
+query
+select current_schemas(null) is null, regexp_match('a1', '\d'), regexp_matches('a1 b2', '\d', 'g')
+----
+t {1} {1}
+t {1} {2}
+
+statement error
+select '2147483648'::int
+
+statement error
+select array_length(array[1], 'x')

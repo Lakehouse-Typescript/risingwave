@@ -1,0 +1,160 @@
+{
+	"avro": {
+		"schema": {
+			"type": "record",
+			"name": "Event",
+			"namespace": "test",
+			"fields": [
+				{
+					"name": "id",
+					"type": "long"
+				},
+				{
+					"name": "name",
+					"type": ["null", "string"],
+					"default": null
+				},
+				{
+					"name": "ok",
+					"type": "boolean"
+				},
+				{
+					"name": "ratio",
+					"type": "double"
+				},
+				{
+					"name": "small",
+					"type": "float"
+				},
+				{
+					"name": "raw",
+					"type": "bytes"
+				},
+				{
+					"name": "color",
+					"type": {
+						"type": "enum",
+						"name": "Color",
+						"symbols": ["RED", "GREEN"]
+					}
+				},
+				{
+					"name": "tags",
+					"type": {
+						"type": "array",
+						"items": "string"
+					}
+				},
+				{
+					"name": "counts",
+					"type": {
+						"type": "map",
+						"values": "int"
+					}
+				},
+				{
+					"name": "inner",
+					"type": {
+						"type": "record",
+						"name": "Inner",
+						"fields": [
+							{
+								"name": "x",
+								"type": "int"
+							},
+							{
+								"name": "y",
+								"type": ["null", "string"]
+							}
+						]
+					}
+				},
+				{
+					"name": "price",
+					"type": {
+						"type": "bytes",
+						"logicalType": "decimal",
+						"precision": 10,
+						"scale": 2
+					}
+				},
+				{
+					"name": "day",
+					"type": {
+						"type": "int",
+						"logicalType": "date"
+					}
+				},
+				{
+					"name": "clock",
+					"type": {
+						"type": "long",
+						"logicalType": "time-micros"
+					}
+				},
+				{
+					"name": "at",
+					"type": {
+						"type": "long",
+						"logicalType": "timestamp-millis"
+					}
+				},
+				{
+					"name": "exact",
+					"type": {
+						"type": "long",
+						"logicalType": "timestamp-micros"
+					}
+				}
+			]
+		},
+		"message": "8180808080808020020c6e61c3af7665019a9999999999b93f0000c03f0400ff02040261000002026b01000e0004fb2e0188e3c3de1b80e38fa6be63fdffe6a4bac38f01"
+	},
+	"evolution": {
+		"old": {
+			"type": "record",
+			"name": "Row",
+			"fields": [
+				{
+					"name": "id",
+					"type": "int"
+				},
+				{
+					"name": "gone",
+					"type": "string"
+				},
+				{
+					"name": "n",
+					"type": "int"
+				}
+			]
+		},
+		"new": {
+			"type": "record",
+			"name": "Row",
+			"fields": [
+				{
+					"name": "n",
+					"type": "long"
+				},
+				{
+					"name": "id",
+					"type": "int"
+				},
+				{
+					"name": "added",
+					"type": "string",
+					"default": "none"
+				}
+			]
+		},
+		"oldMessage": "0202780a",
+		"newMessage": "808080808040040279"
+	},
+	"protobuf": {
+		"proto": "\nsyntax = \"proto3\";\npackage test;\nimport \"google/protobuf/timestamp.proto\";\nmessage Inner { int32 x = 1; optional string y = 2; }\nmessage Event {\n  int64 id = 1;\n  string name = 2;\n  bool ok = 3;\n  double ratio = 4;\n  bytes raw = 5;\n  repeated sint32 numbers = 6;\n  repeated string tags = 7;\n  Inner inner = 8;\n  enum Color { RED = 0; GREEN = 1; }\n  Color color = 9;\n  map<string, int32> counts = 10;\n  google.protobuf.Timestamp at = 11;\n  uint64 big = 12;\n  oneof either { int32 left = 13; string right = 14; }\n}\n",
+		"descriptors": "Cv8BCh9nb29nbGUvcHJvdG9idWYvdGltZXN0YW1wLnByb3RvEg9nb29nbGUucHJvdG9idWYiOwoJVGltZXN0YW1wEhgKB3NlY29uZHMYASABKANSB3NlY29uZHMSFAoFbmFub3MYAiABKAVSBW5hbm9zQoUBChNjb20uZ29vZ2xlLnByb3RvYnVmQg5UaW1lc3RhbXBQcm90b1ABWjJnb29nbGUuZ29sYW5nLm9yZy9wcm90b2J1Zi90eXBlcy9rbm93bi90aW1lc3RhbXBwYvgBAaICA0dQQqoCHkdvb2dsZS5Qcm90b2J1Zi5XZWxsS25vd25UeXBlc2IGcHJvdG8zCssECgtldmVudC5wcm90bxIEdGVzdBofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90byIuCgVJbm5lchIMCgF4GAEgASgFUgF4EhEKAXkYAiABKAlIAFIBeYgBAUIECgJfeSLcAwoFRXZlbnQSDgoCaWQYASABKANSAmlkEhIKBG5hbWUYAiABKAlSBG5hbWUSDgoCb2sYAyABKAhSAm9rEhQKBXJhdGlvGAQgASgBUgVyYXRpbxIQCgNyYXcYBSABKAxSA3JhdxIYCgdudW1iZXJzGAYgAygRUgdudW1iZXJzEhIKBHRhZ3MYByADKAlSBHRhZ3MSIQoFaW5uZXIYCCABKAsyCy50ZXN0LklubmVyUgVpbm5lchInCgVjb2xvchgJIAEoDjIRLnRlc3QuRXZlbnQuQ29sb3JSBWNvbG9yEi8KBmNvdW50cxgKIAMoCzIXLnRlc3QuRXZlbnQuQ291bnRzRW50cnlSBmNvdW50cxIqCgJhdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSAmF0EhAKA2JpZxgMIAEoBFIDYmlnEhQKBGxlZnQYDSABKAVIAFIEbGVmdBIWCgVyaWdodBgOIAEoCUgAUgVyaWdodBo5CgtDb3VudHNFbnRyeRIQCgNrZXkYASABKAlSA2tleRIUCgV2YWx1ZRgCIAEoBVIFdmFsdWU6AjgBIhsKBUNvbG9yEgcKA1JFRBAAEgkKBUdSRUVOEAFCCAoGZWl0aGVyYgZwcm90bzM=",
+		"message": "08fbffffffffffffffff0112066e61c3af76651801219a9999999999b93f2a0200ff32040203d8043a01613a00420208074801520e0a016b10ffffffffffffffffff015a0c088bafffae06108084b8d90160ffffffffffffffffff01720172",
+		"empty": ""
+	}
+}

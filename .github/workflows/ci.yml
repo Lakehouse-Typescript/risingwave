@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Node.js ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: ['22.15.0', '24.x', '26.x']
+        include:
+          - os: macos-latest
+            node: '24.x'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+        if: matrix.os == 'ubuntu-latest'
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:dist
+      - run: npm run check:docs
+      - run: npm run check:package
+
+  # RisingWave's own tests. The numbers in docs/compatibility.md come from here.
+  conformance:
+    name: Tests of RisingWave 3.1.2
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: risingwavelabs/risingwave
+          ref: v3.1.2
+          path: risingwave
+          sparse-checkout: |
+            e2e_test
+            src/connector/src/test_data
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: npm ci
+      - run: node conformance/run.ts --out sql.json --at-least 15800 risingwave/e2e_test/ddl risingwave/e2e_test/dml risingwave/e2e_test/batch risingwave/e2e_test/streaming
+      - run: RANDOM_SEEDS=1-60 npm test

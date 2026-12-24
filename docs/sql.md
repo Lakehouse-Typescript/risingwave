@@ -1,0 +1,226 @@
+# SQL
+
+The language is that of RisingWave 3.1, so its
+[documentation](https://docs.risingwave.com/sql/overview) applies. This page
+shows the main parts and says what is different.
+
+## Tables
+
+```sql
+CREATE TABLE orders (
+	id int PRIMARY KEY,
+	customer varchar NOT NULL,
+	amount numeric,
+	tags varchar[],
+	placed timestamptz DEFAULT now(),
+	cents bigint AS (amount * 100)::bigint
+);
+
+INSERT INTO orders (id, customer, amount, tags) VALUES
+	(1, 'a', 12.50, ARRAY['new']),
+	(2, 'b', 3, NULL),
+	(3, 'a', 20, ARRAY['gift', 'fast']);
+
+UPDATE orders SET amount = 4 WHERE id = 2 RETURNING id, cents;
+```
+
+```text
+id  cents
+2   400
+```
+
+A second row with the same primary key takes the place of the first.
+`ON CONFLICT DO NOTHING` keeps the first, `ON CONFLICT DO UPDATE IF NOT NULL`
+takes only the columns that are not NULL, and `WITH VERSION COLUMN (…)` keeps the
+row with the highest version.
+
+`APPEND ONLY` tables take no updates and deletes. Views on them need less
+memory.
+
+## Materialized views
+
+```sql
+CREATE MATERIALIZED VIEW customers AS
+SELECT customer, count(*) AS orders, sum(amount) AS total, array_agg(id ORDER BY id) AS ids
+FROM orders
+GROUP BY customer;
+
+SELECT * FROM customers ORDER BY customer;
+```
+
+```text
+customer  orders  total  ids
+a         2       32.50  [1,3]
+b         1       4      [2]
+```
+
+A view follows its tables, and other views can build on it. These are kept up
+to date row by row:
+
+- inner, left, right, full, semi and anti joins, also with conditions that are
+  no equality, and cross joins
+- `GROUP BY`, `GROUPING SETS`, `CUBE`, `ROLLUP`, `HAVING`, `DISTINCT`,
+  `DISTINCT ON`, and all aggregates with `DISTINCT`, `ORDER BY` and `FILTER`
+- window functions, and the first rows of each group with `row_number()`,
+  `rank()` or `dense_rank()`
+- `UNION`, `INTERSECT`, `EXCEPT`, `ORDER BY … LIMIT`
+- subqueries, also correlated ones, and `LATERAL`
+- `unnest`, `generate_series` and other functions that give rows
+- filters with `now()`, which let go of rows as time passes
+
+```sql
+CREATE MATERIALIZED VIEW best AS
+SELECT customer, id, amount FROM (
+	SELECT *, row_number() OVER (PARTITION BY customer ORDER BY amount DESC) AS place FROM orders
+) WHERE place = 1;
+
+SELECT * FROM best ORDER BY customer;
+```
+
+```text
+customer  id  amount
+a         3   20
+b         2   4
+```
+
+`CREATE INDEX name ON relation (columns) INCLUDE (…)` makes lookups by other
+columns than the key fast. An index is a view, too: it takes memory and time
+with every change.
+
+## Time windows and watermarks
+
+`tumble()` and `hop()` put rows into windows of time. A watermark says how late
+rows can come. With `EMIT ON WINDOW CLOSE` a window is shown once, when no more
+rows can come, and later rows for it are dropped.
+
+```sql
+SET implicit_flush = true;
+
+CREATE TABLE views (page varchar, at timestamp, WATERMARK FOR at AS at - INTERVAL '10 seconds') APPEND ONLY;
+
+CREATE MATERIALIZED VIEW per_minute AS
+SELECT window_start, count(*) AS views
+FROM tumble(views, at, INTERVAL '1 minute')
+GROUP BY window_start
+EMIT ON WINDOW CLOSE;
+
+INSERT INTO views VALUES ('/', '2024-01-01 10:00:05'), ('/a', '2024-01-01 10:00:59'), ('/', '2024-01-01 10:01:20');
+
+SELECT * FROM per_minute;
+```
+
+```text
+window_start         views
+2024-01-01 10:00:00  2
+```
+
+## JSON, arrays, structs and maps
+
+```sql
+SELECT
+	'{"user": {"name": "Ada", "langs": ["en", "fr"]}}'::jsonb #>> '{user,name}' AS name,
+	array_transform(ARRAY[1, 2, 3], |x| x * 10) AS tens,
+	(ROW(1, 'x')::struct<a int, b varchar>).b AS field,
+	MAP {'a': 1, 'b': 2}['b'] AS found;
+```
+
+```text
+name  tens        field  found
+Ada   [10,20,30]  x      2
+```
+
+## Functions
+
+```sql
+CREATE FUNCTION with_tax(amount numeric) RETURNS numeric LANGUAGE sql AS $$ SELECT round(amount * 1.2, 2) $$;
+
+CREATE FUNCTION initials(name varchar) RETURNS varchar LANGUAGE javascript AS $$
+	return name.split(" ").map((part) => part[0]).join("");
+$$;
+
+CREATE FUNCTION greet(varchar) RETURNS varchar LANGUAGE typescript AS 'greet';
+
+SELECT with_tax(10), initials('Ada Lovelace'), greet('Ada');
+```
+
+```text
+with_tax  initials  greet
+12.0      AL        Hello Ada
+```
+
+`LANGUAGE javascript` has to be allowed with the option `javascript`, and
+`LANGUAGE typescript` names a [function of the program](api.md#functions-of-your-own).
+Values of `bigint` are a `bigint` in both, and `numeric` is a number.
+
+There are 271 built-in functions. `SHOW FUNCTIONS` lists your own.
+
+## Changing things
+
+`ALTER` renames relations and columns, adds and drops columns of tables, moves
+relations between schemas, changes owners, options, rate limits and secrets,
+and swaps two relations with `ALTER MATERIALIZED VIEW a SWAP WITH b`.
+`DROP … CASCADE` takes along what depends on it.
+
+```sql
+ALTER TABLE orders ADD COLUMN note varchar DEFAULT 'none';
+SHOW CREATE TABLE views;
+DROP TABLE orders CASCADE;
+```
+
+## What is different from RisingWave
+
+- Clients of this package see their own writes at once. Clients of the server
+  see them with the next epoch, as in RisingWave. `SET implicit_flush` changes
+  it for both.
+- `EXPLAIN` has a text of its own.
+- `FOR SYSTEM_TIME AS OF` reads the past back to when `ALTER SYSTEM SET
+  time_travel_retention_ms` was run, and no further than the last opening of
+  the database.
+- `streaming_parallelism` and the like are accepted and have no effect.
+- Things that RisingWave refuses and that work here: cross joins and window
+  functions over all rows in materialized views, `PREPARE` and `EXECUTE`,
+  parameters in SQL functions both by name and by number, dropping several
+  relations at once.
+- A regular expression that takes longer than a second, such as `^(a+)+$` on a
+  long text, ends with the error `54001`. In a view its value is NULL, as for
+  every other error.
+
+[Compatibility](compatibility.md) has the whole list.
+
+## What is different from PostgreSQL
+
+RisingWave speaks the dialect of PostgreSQL, and some of its answers are
+others. This package gives those of RisingWave:
+
+- `x NOT IN (SELECT …)` in `WHERE` passes over NULLs in the subquery. In
+  PostgreSQL a single NULL there means that no row is left. `NOT IN (1, NULL)`
+  with a list is the same in both.
+- Rows are equal when their parts are, and NULL is then equal to NULL. So
+  `ROW(1, NULL) = ROW(1, NULL)` is true, and `(a, b) IN (SELECT …)` finds rows
+  with NULLs.
+- `sum(x) OVER (ORDER BY g)` counts row by row, as if it said `ROWS`. In
+  PostgreSQL rows with the same `g` get the same sum.
+- `ROLLUP`, `CUBE` and `GROUPING SETS` give nothing for a table without rows,
+  also no total.
+- `power` and `exp` of a `numeric` are exact to about 8 digits, though they show
+  more. Those of `double precision` are exact to 15.
+- `lower` and `upper` change only A to Z: `lower('É')` is `É`.
+- `to_jsonb(NULL)` is the JSON value `null`, which is not NULL.
+- A primary key takes NULL as a value, and a row with a key that is there
+  replaces the old one. There are no `UNIQUE`, `CHECK` and foreign keys.
+- `varchar(20)` and `numeric(10, 2)` are refused, as these types have no length
+  and no precision. There is no `char(n)`.
+- `INTERVAL '0.5 seconds'` and `'100 ms'` are refused. Write `'00:00:00.5'`.
+- Statements are not grouped into transactions.
+
+```sql
+CREATE TABLE seen (id int, note varchar);
+INSERT INTO seen VALUES (1, 'a'), (NULL, 'b');
+
+SELECT x FROM (VALUES (1), (2)) AS v (x) WHERE x NOT IN (SELECT id FROM seen);
+```
+
+```text
+x
+2
+```

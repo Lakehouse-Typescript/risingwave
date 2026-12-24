@@ -1,0 +1,9 @@
+risingwave-typescript
+Copyright 2026 the authors of risingwave-typescript
+
+This is an independent implementation. It is not made or endorsed by RisingWave
+Labs. RisingWave is a trademark of its owner.
+
+The behavior and the texts of settings, errors and system catalogs follow
+RisingWave (https://github.com/risingwavelabs/risingwave), which is licensed
+under the Apache License 2.0.

@@ -1,0 +1,384 @@
+statement ok
+set rw_implicit_flush = true
+
+statement ok
+create table a (id int primary key, k int, v int)
+
+statement ok
+create table b (id int primary key, k int, w varchar)
+
+statement ok
+insert into a values (1, 1, 10), (2, 2, 20), (3, null, 30)
+
+statement ok
+insert into b values (1, 1, 'one'), (2, 3, 'three'), (3, null, 'none')
+
+# Joins
+
+statement ok
+create materialized view inner_j as select a.id, b.w from a join b on a.k = b.k
+
+statement ok
+create materialized view left_j as select a.id, b.w from a left join b on a.k = b.k
+
+statement ok
+create materialized view full_j as select a.id as x, b.id as y from a full join b on a.k = b.k
+
+statement ok
+create materialized view full_null as select l.v, r.w from (select v from a where id > 100) l full join (select w from b where id > 100) r on l.v::varchar = r.w
+
+statement ok
+create materialized view semi_j as select id from a where k in (select k from b)
+
+statement ok
+create materialized view anti_j as select id from a where not exists (select 1 from b where b.k = a.k)
+
+query rowsort
+select * from full_j
+----
+1 1
+2 NULL
+3 NULL
+NULL 2
+NULL 3
+
+statement ok
+insert into a values (4, 3, 40), (5, 1, 50), (101, 9, null)
+
+statement ok
+insert into b values (101, 9, null)
+
+statement ok
+update b set k = 2 where id = 1
+
+statement ok
+delete from a where id = 1
+
+query rowsort
+select * from inner_j
+----
+101 NULL
+2 one
+4 three
+
+query rowsort
+select * from left_j
+----
+101 NULL
+2 one
+3 NULL
+4 three
+5 NULL
+
+query rowsort
+select * from full_j
+----
+101 101
+2 1
+3 NULL
+4 2
+5 NULL
+NULL 3
+
+query rowsort
+select * from full_null
+----
+NULL NULL
+NULL NULL
+
+query rowsort
+select * from semi_j
+----
+101
+2
+4
+
+query rowsort
+select * from anti_j
+----
+3
+5
+
+# Aggregates follow changes
+
+statement ok
+create materialized view agg as select k, count(*) as n, sum(v) as s, min(v) as low, max(v) as high, count(distinct v) as d, string_agg(v::varchar, ',' order by v) as l from a group by k
+
+statement ok
+create materialized view total as select count(*) as n, max(v) as high from a
+
+statement ok
+insert into a values (6, 1, 5), (7, 1, 50), (8, 1, 7)
+
+statement ok
+delete from a where v = 50
+
+query rowsort
+select * from agg
+----
+1 2 12 5 7 2 5,7
+2 1 20 20 20 1 20
+3 1 40 40 40 1 40
+9 1 NULL NULL NULL 0 NULL
+NULL 1 30 30 30 1 30
+
+statement ok
+delete from a where k = 1
+
+query rowsort
+select * from agg
+----
+2 1 20 20 20 1 20
+3 1 40 40 40 1 40
+9 1 NULL NULL NULL 0 NULL
+NULL 1 30 30 30 1 30
+
+query
+select * from total
+----
+4 40
+
+# Top N
+
+statement ok
+create materialized view top as select id, v from a order by v desc nulls last limit 2
+
+statement ok
+create materialized view ranked as select * from (select id, k, v, row_number() over (partition by k % 2 order by v desc nulls last, id) as r from a where k is not null) where r <= 2
+
+query
+select * from top order by v desc
+----
+4 40
+3 30
+
+query rowsort
+select * from ranked
+----
+101 9 NULL 2
+2 2 20 1
+4 3 40 1
+
+statement ok
+update a set v = 100 where id = 2
+
+statement ok
+insert into a values (20, 5, 70), (21, 7, 60), (22, 9, 80)
+
+query
+select * from top order by v desc
+----
+2 100
+22 80
+
+query rowsort
+select * from ranked
+----
+2 2 100 1
+20 5 70 2
+22 9 80 1
+
+statement ok
+delete from a where id in (2, 22)
+
+query
+select * from top order by v desc
+----
+20 70
+21 60
+
+query rowsort
+select * from ranked
+----
+20 5 70 1
+21 7 60 2
+
+# Window functions
+
+statement ok
+create materialized view win as select id, sum(v) over (partition by 1::int order by id rows between 1 preceding and current row) as s, lag(v) over (partition by 1::int order by id) as p, rank() over (partition by 1::int order by v nulls first) as r from a
+
+query rowsort
+select * from win
+----
+101 60 60 1
+20 110 40 5
+21 130 70 4
+3 30 NULL 2
+4 70 30 3
+
+statement ok
+delete from a where id = 20
+
+query rowsort
+select * from win
+----
+101 60 60 1
+21 100 40 4
+3 30 NULL 2
+4 70 30 3
+
+# Views of views, a filter that moves, and set operations
+
+statement ok
+create materialized view big as select id, v from a where v > (select avg(v) from a)
+
+statement ok
+create materialized view sets as select k from a union select k from b
+
+statement ok
+create materialized view less as select k from a except select k from b
+
+statement ok
+create materialized view on_view as select count(*) as n from left_j where w is not null
+
+query rowsort
+select * from big
+----
+21 60
+
+statement ok
+insert into a values (30, 30, 1000), (31, 2, 1)
+
+query rowsort
+select * from big
+----
+30 1000
+
+query rowsort
+select * from sets
+----
+2
+3
+30
+7
+9
+NULL
+
+query rowsort
+select * from less
+----
+30
+7
+
+query
+select * from on_view
+----
+2
+
+# Indexes
+
+statement ok
+create index by_k on a (k desc) include (v)
+
+query rowsort
+select id, v from a where k = 2
+----
+31 1
+
+statement ok
+insert into a values (40, 2, 41)
+
+query rowsort
+select id, v from a where k = 2
+----
+31 1
+40 41
+
+query rowsort
+select id from a where k > 6
+----
+101
+21
+30
+
+# Conflicts
+
+statement ok
+create table c_over (id int primary key, x int, y int)
+
+statement ok
+create table c_ignore (id int primary key, x int) on conflict do nothing
+
+statement ok
+create table c_part (id int primary key, x int, y int) on conflict do update if not null
+
+statement ok
+create table c_version (id int primary key, x int, ver int) on conflict overwrite with version column (ver)
+
+statement ok
+insert into c_over values (1, 1, 1), (1, 2, null)
+
+statement ok
+insert into c_ignore values (1, 1), (1, 2)
+
+statement ok
+insert into c_part values (1, 1, 1), (1, 2, null)
+
+statement ok
+insert into c_version values (1, 1, 5), (1, 2, 4), (1, 3, 6)
+
+query
+select * from c_over
+----
+1 2 NULL
+
+query
+select * from c_ignore
+----
+1 1
+
+query
+select * from c_part
+----
+1 2 1
+
+query
+select * from c_version
+----
+1 3 6
+
+query rowsort
+insert into c_over values (2, 2, 2), (3, 3, 3) returning id, x + 1
+----
+2 3
+3 4
+
+query rowsort
+update c_over set x = x * 10 where id > 1 returning *
+----
+2 20 2
+3 30 3
+
+query
+delete from c_over where id = 2 returning id
+----
+2
+
+# Dropping
+
+statement error
+drop table a
+
+statement ok
+drop table c_over
+
+statement ok
+drop table c_ignore
+
+statement ok
+drop table c_part
+
+statement ok
+drop table c_version
+
+statement ok
+drop table a cascade
+
+statement ok
+drop table b cascade
+
+query
+select count(*) from rw_catalog.rw_materialized_views
+----
+0

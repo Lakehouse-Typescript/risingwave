@@ -1,0 +1,114 @@
+statement ok
+set rw_implicit_flush = true
+
+statement ok
+set streaming_parallelism = 1
+
+statement ok
+create table e (id int, at timestamp, v int, watermark for at as at - interval '5 seconds') append only
+
+statement ok
+create materialized view tumbled as select window_start, window_end, count(*) as n, sum(v) as s from tumble(e, at, interval '10 seconds') group by window_start, window_end
+
+statement ok
+create materialized view closed as select window_start, count(*) as n, sum(v) as s from tumble(e, at, interval '10 seconds') group by window_start emit on window close
+
+statement ok
+create materialized view hopping as select window_start, count(*) as n from hop(e, at, interval '5 seconds', interval '10 seconds') group by window_start
+
+statement ok
+create materialized view previous as select id, lag(id) over (partition by v order by at) as p from e emit on window close
+
+statement ok
+insert into e values (1, '2024-01-01 00:00:01', 1), (2, '2024-01-01 00:00:09', 1), (3, '2024-01-01 00:00:12', 2)
+
+query rowsort
+select * from tumbled
+----
+2024-01-01 00:00:00 2024-01-01 00:00:10 2 2
+2024-01-01 00:00:10 2024-01-01 00:00:20 1 2
+
+query rowsort
+select * from closed
+----
+
+statement ok
+insert into e values (4, '2024-01-01 00:00:08', 1), (5, '2024-01-01 00:00:26', 2)
+
+query rowsort
+select * from closed
+----
+2024-01-01 00:00:00 3 3
+2024-01-01 00:00:10 1 2
+
+# Too late: the watermark is at 21 seconds.
+
+statement ok
+insert into e values (6, '2024-01-01 00:00:05', 1), (7, '2024-01-01 00:00:22', 1)
+
+query rowsort
+select * from tumbled
+----
+2024-01-01 00:00:00 2024-01-01 00:00:10 3 3
+2024-01-01 00:00:10 2024-01-01 00:00:20 1 2
+2024-01-01 00:00:20 2024-01-01 00:00:30 2 3
+
+query rowsort
+select * from closed
+----
+2024-01-01 00:00:00 3 3
+2024-01-01 00:00:10 1 2
+
+query rowsort
+select * from hopping
+----
+2023-12-31 23:59:55 1
+2024-01-01 00:00:00 3
+2024-01-01 00:00:05 3
+2024-01-01 00:00:10 1
+2024-01-01 00:00:15 1
+2024-01-01 00:00:20 2
+2024-01-01 00:00:25 1
+
+query rowsort
+select * from previous
+----
+1 NULL
+2 4
+3 NULL
+4 1
+
+# The columns of the parts of a union can be in any order.
+
+statement ok
+create table f (v int, at timestamp, watermark for at as at - interval '5 seconds') append only
+
+statement ok
+create materialized view both_closed as with u as (select at, v from e union all select at, v from f) select window_start, count(*) as n, sum(v) as s from tumble(u, at, interval '10 seconds') group by window_start emit on window close
+
+query rowsort
+select * from both_closed
+----
+
+statement ok
+insert into f values (100, '2024-01-01 00:00:03'), (200, '2024-01-01 00:00:17')
+
+query rowsort
+select * from both_closed
+----
+2024-01-01 00:00:00 4 103
+
+statement ok
+insert into f values (300, '2024-01-01 00:01:00')
+
+query rowsort
+select * from both_closed
+----
+2024-01-01 00:00:00 4 103
+2024-01-01 00:00:10 2 202
+
+statement ok
+drop table e cascade
+
+statement ok
+drop table f cascade

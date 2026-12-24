@@ -1,0 +1,188 @@
+statement ok
+set rw_implicit_flush = true
+
+# Names that are keywords or need quotes
+
+statement ok
+create table "Order" ("select" int primary key, "Mixed Case" varchar, "from" int)
+
+statement ok
+create materialized view "group" as select "select", "Mixed Case" as "a ""quote""" from "Order" where "from" > 1
+
+statement ok
+insert into "Order" values (1, 'x', 1), (2, 'y', 2)
+
+query
+select * from "group"
+----
+2 y
+
+statement ok
+alter table "Order" rename to "Other Order"
+
+statement ok
+insert into "Other Order" values (3, 'z', 3)
+
+query rowsort
+select "a ""quote""" from "group"
+----
+y
+z
+
+query
+show create materialized view "group"
+----
+public.group CREATE MATERIALIZED VIEW "group" AS SELECT "select", "Mixed Case" AS "a ""quote""" FROM "Other Order" AS "Order" WHERE "from" > 1
+
+# Columns come and go
+
+statement ok
+alter table "Other Order" add column extra int default 7
+
+query rowsort
+select * from "Other Order"
+----
+1 x 1 7
+2 y 2 7
+3 z 3 7
+
+statement ok
+alter table "Other Order" drop column "extra"
+
+statement error
+alter table "Other Order" drop column "select"
+
+statement ok
+drop table "Other Order" cascade
+
+# Functions
+
+statement ok
+create function plus(a int, b int) returns int language sql as $$ select a + b $$
+
+statement ok
+create function twice(int) returns int language sql as 'select plus($1, $1)'
+
+query
+select plus(1, 2), twice(21), plus(null, 1)
+----
+3 42 NULL
+
+statement ok
+create table t (id int primary key, v int)
+
+statement ok
+create materialized view m as select id, twice(v) as d from t
+
+statement ok
+insert into t values (1, 5)
+
+query
+select * from m
+----
+1 10
+
+statement error
+drop function nope
+
+# Schemas, views and default values
+
+statement ok
+create schema s
+
+statement ok
+create table s.d (id int primary key, a int default 1 + 1, b varchar default 'x', c int as a * 10, at timestamptz default now())
+
+statement ok
+insert into s.d (id) values (1)
+
+statement ok
+insert into s.d (id, a) values (2, 5)
+
+query rowsort
+select id, a, b, c, at is not null from s.d
+----
+1 2 x 20 t
+2 5 x 50 t
+
+statement ok
+create view v as select id, c from s.d
+
+query rowsort
+select * from v
+----
+1 20
+2 50
+
+statement error
+drop schema s
+
+statement ok
+drop view v
+
+statement ok
+drop table s.d
+
+statement ok
+drop schema s
+
+# A sink into a table
+
+statement ok
+create table target (id int primary key, total bigint)
+
+statement ok
+create sink into_target into target as select id, v::bigint * 100 as total from t with (type = 'upsert', primary_key = 'id')
+
+statement ok
+insert into t values (2, 6)
+
+statement ok
+update t set v = 50 where id = 1
+
+query rowsort
+select * from target
+----
+1 5000
+2 600
+
+statement ok
+delete from t where id = 2
+
+query rowsort
+select * from target
+----
+1 5000
+
+statement ok
+drop sink into_target
+
+query rowsort
+select * from target
+----
+1 5000
+
+statement ok
+drop table target
+
+statement ok
+drop table t cascade
+
+statement ok
+drop function twice
+
+statement ok
+drop function plus
+
+# Settings and prepared statements
+
+statement ok
+set timezone = 'Asia/Tokyo'
+
+query
+select '2024-01-01 00:00:00'::timestamptz
+----
+2024-01-01 00:00:00+09:00
+
+statement ok
+set timezone = 'UTC'

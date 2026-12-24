@@ -1,0 +1,92 @@
+{
+	"name": "risingwave-typescript",
+	"version": "0.1.0",
+	"description": "A streaming SQL database in TypeScript: incrementally maintained materialized views, RisingWave-compatible SQL, embedded or over the PostgreSQL wire protocol.",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/fallintoplace/risingwave-typescript.git"
+	},
+	"homepage": "https://github.com/fallintoplace/risingwave-typescript#readme",
+	"bugs": {
+		"url": "https://github.com/fallintoplace/risingwave-typescript/issues"
+	},
+	"keywords": [
+		"risingwave",
+		"streaming",
+		"streaming-database",
+		"materialized-view",
+		"incremental-view-maintenance",
+		"sql",
+		"postgres",
+		"stream-processing",
+		"typescript",
+		"nodejs"
+	],
+	"license": "Apache-2.0",
+	"type": "module",
+	"sideEffects": false,
+	"engines": {
+		"node": ">=22.15"
+	},
+	"bin": {
+		"risingwave-typescript": "dist/cli.js"
+	},
+	"files": [
+		"dist",
+		"docs",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE",
+		"NOTICE"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./server": {
+			"types": "./dist/server/index.d.ts",
+			"default": "./dist/server/index.js"
+		},
+		"./errors": {
+			"types": "./dist/errors.d.ts",
+			"default": "./dist/errors.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"scripts": {
+		"build": "npm run clean && tsc -p tsconfig.build.json",
+		"clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+		"typecheck": "tsc -p tsconfig.json",
+		"lint": "biome lint .",
+		"format": "biome format --write .",
+		"format:check": "biome format .",
+		"test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
+		"test:dist": "node --experimental-strip-types --no-warnings --import ./scripts/use-dist.mjs --test \"test/*.test.ts\"",
+		"check:docs": "node --experimental-strip-types --no-warnings scripts/check-docs.ts",
+		"check:package": "node --experimental-strip-types --no-warnings scripts/check-package.ts",
+		"check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:dist && npm run check:docs && npm run check:package",
+		"bench": "node --experimental-strip-types --no-warnings bench/run.ts",
+		"prepack": "npm run build"
+	},
+	"dependencies": {
+		"postgres-protocol": "^0.3.0"
+	},
+	"peerDependencies": {
+		"kafka-platform": "^0.5.0"
+	},
+	"peerDependenciesMeta": {
+		"kafka-platform": {
+			"optional": true
+		}
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.10",
+		"@types/node": "^22.20.8",
+		"kafka-platform": "^0.5.0",
+		"typescript": "^5.9.3"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
