@@ -1,14 +1,14 @@
 {
-	"name": "risingwave-typescript",
+	"name": "risingwave",
 	"version": "0.1.0",
 	"description": "A streaming SQL database in TypeScript: incrementally maintained materialized views, RisingWave-compatible SQL, embedded or over the PostgreSQL wire protocol.",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/fallintoplace/risingwave-typescript.git"
+		"url": "git+https://github.com/Lakehouse-Typescript/risingwave.git"
 	},
-	"homepage": "https://github.com/fallintoplace/risingwave-typescript#readme",
+	"homepage": "https://github.com/Lakehouse-Typescript/risingwave#readme",
 	"bugs": {
-		"url": "https://github.com/fallintoplace/risingwave-typescript/issues"
+		"url": "https://github.com/Lakehouse-Typescript/risingwave/issues"
 	},
 	"keywords": [
 		"risingwave",
@@ -29,7 +29,7 @@
 		"node": ">=22.15"
 	},
 	"bin": {
-		"risingwave-typescript": "dist/cli.js"
+		"risingwave": "dist/cli.js"
 	},
 	"files": [
 		"dist",
@@ -70,10 +70,10 @@
 		"prepack": "npm run build"
 	},
 	"dependencies": {
-		"postgres-protocol": "^0.3.0"
+		"postgres-protocol": ">=0.3.0"
 	},
 	"peerDependencies": {
-		"kafka-platform": "^0.5.0"
+		"kafka-platform": ">=0.5.0"
 	},
 	"peerDependenciesMeta": {
 		"kafka-platform": {

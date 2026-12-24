@@ -14,7 +14,7 @@ import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wri
 import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-// Inside of the package, so that `import "risingwave-typescript"` means this one.
+// Inside of the package, so that `import "risingwave"` means this one.
 const work = mkdtempSync(join(root, ".docs-check-"));
 const errors: string[] = [];
 

@@ -5,7 +5,7 @@ import { messageOf } from "./errors.ts";
 import { RisingWave } from "./risingwave.ts";
 import { serve, serveWebhooks } from "./server/index.ts";
 
-const HELP = `Usage: risingwave-typescript [options]
+const HELP = `Usage: risingwave [options]
 
 Runs a RisingWave database that PostgreSQL clients can connect to.
 
@@ -52,7 +52,7 @@ const { values } = (() => {
 })();
 
 function fail(message: string): never {
-	console.error(`${message}\nSee risingwave-typescript --help`);
+	console.error(`${message}\nSee risingwave --help`);
 	process.exit(2);
 }
 

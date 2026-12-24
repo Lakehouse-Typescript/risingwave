@@ -56,7 +56,7 @@ What needs the least:
 Give Node.js enough room with `--max-old-space-size`, in MB:
 
 ```sh
-NODE_OPTIONS=--max-old-space-size=8192 npx risingwave-typescript --data-dir ./data
+NODE_OPTIONS=--max-old-space-size=8192 npx risingwave --data-dir ./data
 ```
 
 ## Speed

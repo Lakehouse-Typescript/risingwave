@@ -127,8 +127,8 @@ signature. A server of their own takes them with `--webhook-port`, or with
 the standard `Request` and `Response`:
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
-import { webhookHandler } from "risingwave-typescript/server";
+import { RisingWave } from "risingwave";
+import { webhookHandler } from "risingwave/server";
 
 const db = await RisingWave.open();
 await db.exec("CREATE TABLE events (id int PRIMARY KEY, kind varchar) WITH (connector = 'webhook')");
@@ -154,7 +154,7 @@ each. After a restart, `offsets` has the last one that was stored.
 
 ```ts
 import { setTimeout } from "node:timers/promises";
-import { RisingWave, type SourceConnector } from "risingwave-typescript";
+import { RisingWave, type SourceConnector } from "risingwave";
 
 const ticker: SourceConnector = {
 	options: ["symbol"],
@@ -198,7 +198,7 @@ can leave out what it already has.
 
 ```ts
 import { setTimeout } from "node:timers/promises";
-import { RisingWave, type SinkConnector } from "risingwave-typescript";
+import { RisingWave, type SinkConnector } from "risingwave";
 
 const seen: string[] = [];
 const collector: SinkConnector = {

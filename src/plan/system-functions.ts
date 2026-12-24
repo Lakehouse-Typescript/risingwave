@@ -14,7 +14,7 @@ import type { Value } from "../types/value.ts";
 import type { BindSession } from "./session.ts";
 
 export const VERSION = "3.1.2";
-export const VERSION_TEXT = `PostgreSQL 13.14.0-RisingWave-${VERSION} (risingwave-typescript)`;
+export const VERSION_TEXT = `PostgreSQL 13.14.0-RisingWave-${VERSION} (risingwave)`;
 
 const { boolean, int4, int8, float8, varchar, timestamptz } = DataType;
 

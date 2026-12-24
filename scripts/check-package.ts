@@ -24,9 +24,9 @@ const run = (command: string, args: string[], cwd = work) => {
 
 const program = `
 import assert from "node:assert/strict";
-import { DataType, Decimal, RisingWave, RisingWaveError, SqlState, type ChangeBatch, type SourceConnector } from "risingwave-typescript";
-import { SqlState as Same } from "risingwave-typescript/errors";
-import { serve, webhookHandler } from "risingwave-typescript/server";
+import { DataType, Decimal, RisingWave, RisingWaveError, SqlState, type ChangeBatch, type SourceConnector } from "risingwave";
+import { SqlState as Same } from "risingwave/errors";
+import { serve, webhookHandler } from "risingwave/server";
 
 interface Total { customer: string; n: bigint; total: Decimal }
 const numbers: SourceConnector = { async *read() { yield { rows: [{ v: 1 }, { v: 2 }], offset: "2" }; } };
@@ -79,8 +79,8 @@ try {
 	run(process.execPath, [tsc, ...common, ...types, "--module", "NodeNext", "--outDir", "out", "program.ts"]);
 	assert.equal(run(process.execPath, [join(work, "out/program.js")]).trim(), "works");
 	const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
-	assert.match(run("npx", ["--no-install", "risingwave-typescript", "--version"]), new RegExp(version.replaceAll(".", "\\.")));
-	assert.match(run("npx", ["--no-install", "risingwave-typescript", "--help"]), /--data-dir/);
+	assert.match(run("npx", ["--no-install", "risingwave", "--version"]), new RegExp(version.replaceAll(".", "\\.")));
+	assert.match(run("npx", ["--no-install", "risingwave", "--help"]), /--data-dir/);
 	console.log(`${packed.filename}: ${names.length} files, ${(packed.size / 1e6).toFixed(1)} MB, works in an empty project`);
 } finally {
 	rmSync(work, { recursive: true, force: true });

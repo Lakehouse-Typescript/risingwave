@@ -73,7 +73,7 @@ async function open(config: ConnectorConfig, files: FileAccess, sink: boolean): 
 	};
 	const common = {
 		brokers,
-		clientId: get("client.id") ?? `risingwave-typescript-${config.name}`,
+		clientId: get("client.id") ?? `risingwave-${config.name}`,
 		...(protocol.includes("ssl")
 			? {
 					tls: {

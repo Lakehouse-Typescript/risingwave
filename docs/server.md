@@ -3,7 +3,7 @@
 ## From the command line
 
 ```sh
-npx risingwave-typescript --data-dir ./data
+npx risingwave --data-dir ./data
 ```
 
 | Option | |
@@ -24,8 +24,8 @@ An interrupt (`Ctrl+C`) or a `SIGTERM` stores what has come in, and ends.
 ## From a program
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
-import { serve } from "risingwave-typescript/server";
+import { RisingWave } from "risingwave";
+import { serve } from "risingwave/server";
 
 const db = await RisingWave.open();
 const server = await serve(db, { port: 0 });
@@ -64,8 +64,8 @@ They do not hide what is sent, so use TLS when the network is not yours:
 
 ```ts check
 import { readFile } from "node:fs/promises";
-import { RisingWave } from "risingwave-typescript";
-import { serve } from "risingwave-typescript/server";
+import { RisingWave } from "risingwave";
+import { serve } from "risingwave/server";
 
 const db = await RisingWave.open({ dataDir: "/var/lib/risingwave" });
 await serve(db, {

@@ -1,13 +1,13 @@
 # Programming interface
 
-Everything here is exported from `risingwave-typescript`. The server is in
-`risingwave-typescript/server`, and the errors are also in
-`risingwave-typescript/errors`.
+Everything here is exported from `risingwave`. The server is in
+`risingwave/server`, and the errors are also in
+`risingwave/errors`.
 
 ## Open and close
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 const db = await RisingWave.open({
 	dataDir: "./data",
@@ -36,7 +36,7 @@ has `Symbol.asyncDispose`, so with TypeScript, or Node.js 24 and later, this
 closes it at the end of the block:
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 await using db = await RisingWave.open();
 console.log((await db.query("SELECT 1 + 1 AS two")).rows);
@@ -49,7 +49,7 @@ console.log((await db.query("SELECT 1 + 1 AS two")).rows);
 ## Run statements
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 interface User {
 	id: number;
@@ -95,7 +95,7 @@ A row is an object with the names of the columns, so two columns with the same
 name become one. Name them with `AS` when you need both, or ask for arrays:
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 const db = await RisingWave.open();
 const { rows } = await db.query<[number, string]>("SELECT 1 AS x, 'a' AS x", [], { rowMode: "array" });
@@ -121,7 +121,7 @@ has `before`. It counts from the call: nothing is missed when the loop starts
 later.
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 const db = await RisingWave.open();
 await db.exec("CREATE TABLE stock (item varchar PRIMARY KEY, n int); INSERT INTO stock VALUES ('pen', 3)");
@@ -151,7 +151,7 @@ more of them, with settings and a user of their own. The statements of one
 connection run one after the other.
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 const db = await RisingWave.open();
 await db.exec("CREATE TABLE secrets (v varchar); CREATE USER reader");
@@ -196,7 +196,7 @@ A `Decimal` cannot be used with `+` and `<`. It has methods for that, which give
 the same results as SQL:
 
 ```ts
-import { Decimal } from "risingwave-typescript";
+import { Decimal } from "risingwave";
 
 const price = Decimal.parse("19.99");
 const total = price.mul(Decimal.fromNumber(3)).round(1);
@@ -212,7 +212,7 @@ console.log(String(total), total.compare(price) > 0, total.toNumber());
 A function of the program can be used in SQL once it is declared there.
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 const db = await RisingWave.open({
 	functions: {
@@ -257,7 +257,7 @@ PostgreSQL has for the same error, and `SqlState` has names for them. Some
 errors have a `detail`, a `hint` or a `position` in the statement.
 
 ```ts
-import { RisingWave, RisingWaveError, SqlState } from "risingwave-typescript";
+import { RisingWave, RisingWaveError, SqlState } from "risingwave";
 
 const db = await RisingWave.open();
 try {

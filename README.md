@@ -1,4 +1,4 @@
-# risingwave-typescript
+# risingwave
 
 A streaming SQL database in TypeScript. You write queries as materialized
 views, and the database keeps their results up to date while rows come and go.
@@ -23,11 +23,11 @@ This is an independent project and not made by RisingWave Labs.
 Use Node.js 22.15 or later.
 
 ```sh
-npm install risingwave-typescript
+npm install risingwave
 ```
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 const db = await RisingWave.open();
 
@@ -57,7 +57,7 @@ where it was the next time.
 `subscribe()` gives the rows of a table or a view, and then every change.
 
 ```ts
-import { RisingWave } from "risingwave-typescript";
+import { RisingWave } from "risingwave";
 
 const db = await RisingWave.open({ epochMs: 100 });
 await db.exec("CREATE TABLE readings (sensor int, celsius double precision)");
@@ -89,7 +89,7 @@ update 2 23
 ## Run it as a server
 
 ```sh
-npx risingwave-typescript --data-dir ./data
+npx risingwave --data-dir ./data
 ```
 
 ```sh
