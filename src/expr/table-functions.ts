@@ -155,6 +155,17 @@ const subscripts = () =>
 defineTable("generate_subscripts(anyarray, int4) -> int4", subscripts);
 defineTable("generate_subscripts(anyarray, int4, boolean) -> int4", subscripts);
 
+// For psql 18 and later. There are no partitions and no extensions.
+defineTable("pg_partition_ancestors(int4) -> int4", () => () => []);
+defineTable("pg_available_extensions() -> boolean", () => () => [], {
+	ret: () =>
+		DataType.struct([
+			{ name: "name", type: DataType.varchar },
+			{ name: "default_version", type: DataType.varchar },
+			{ name: "comment", type: DataType.varchar },
+		]),
+});
+
 const elements = (v: Json): Json[] => {
 	if (!Array.isArray(v)) throw invalidParam("", `cannot extract elements from a jsonb ${jsonTypeof(v)}`);
 	return v;

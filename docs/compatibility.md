@@ -52,8 +52,8 @@ FRAGMENTS`, tables that show internal state, and engine settings for one job.
 
 **More is allowed.** Cross joins and joins without an equality in views; window
 functions without `PARTITION BY` in views; outer columns in lambdas; `PREPARE`;
-`(a, b) IN (SELECT …)`; `\d a_table` and `\dt pattern` of psql, with the
-columns of `pg_class` and other catalogs that psql asks for; `pg_size_pretty`;
+`(a, b) IN (SELECT …)`; `\d a_table` and `\dt pattern` of psql 14 to 19, with
+the columns of `pg_class` and other catalogs that psql asks for; `pg_size_pretty`;
 more formats for Kafka tables; `bootstrap-insert` of Maxwell; `fixed` and
 `timestamp-nanos` of Avro.
 

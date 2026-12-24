@@ -168,7 +168,9 @@ test("psql describes a table", { skip: !hasPsql() }, async (t) => {
 		await psql("\\d visits"),
 		`Table "public.visits"\nColumn|Type|Collation|Nullable|Default\nid|integer|||\nname|character varying||not null|'x'\nIndexes:\n    "visits" PRIMARY KEY, btree (id)\n    "by_name" CREATE INDEX by_name ON visits(name)`,
 	);
-	assert.equal(await psql("\\dt v*"), "List of relations\nSchema|Name|Type|Owner\npublic|visits|table|root");
+	// The title is "List of tables" from version 18 on.
+	assert.match(await psql("\\dt v*"), /^List of (relations|tables)\nSchema\|Name\|Type\|Owner\npublic\|visits\|table\|root$/);
+	assert.match(await psql("\\dx"), /List of installed extensions|Did not find any extensions/);
 	assert.match(await psql("\\d+ names"), /View definition:\nSELECT name FROM visits/);
 	assert.match(await psql("\\sv names"), /CREATE OR REPLACE VIEW public.names AS/);
 	assert.deepEqual(
@@ -177,6 +179,22 @@ test("psql describes a table", { skip: !hasPsql() }, async (t) => {
 		"as many columns as in RisingWave",
 	);
 	assert.equal((await db.query("SELECT 1 FROM rw_catalog.rw_relations WHERE name = 'pg_policy'")).rows.length, 0);
+});
+
+test("what psql 18 asks for a table can be answered", async (t) => {
+	const { db } = await start(t);
+	await db.exec("CREATE TABLE visits (id int PRIMARY KEY)");
+	const keys = `SELECT conname, conrelid::pg_catalog.regclass AS ontable, pg_catalog.pg_get_constraintdef(oid, true) AS condef
+		FROM pg_catalog.pg_constraint c
+		WHERE confrelid IN (SELECT pg_catalog.pg_partition_ancestors('1') UNION ALL VALUES ('visits'::pg_catalog.regclass))
+		AND contype = 'f' AND conparentid = 0 ORDER BY conname`;
+	assert.deepEqual((await db.query(keys)).rows, []);
+	const extensions = `SELECT e.extname, ae.default_version FROM pg_catalog.pg_extension e
+		LEFT JOIN pg_catalog.pg_available_extensions() ae(name, default_version, comment) ON ae.name = e.extname`;
+	assert.deepEqual((await db.query(extensions)).columns, [
+		{ name: "extname", type: "character varying" },
+		{ name: "default_version", type: "character varying" },
+	]);
 });
 
 test("the server can close while a query runs", async (t) => {
