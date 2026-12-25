@@ -7,7 +7,7 @@ views, and the database keeps their results up to date while rows come and go.
 It speaks the SQL of [RisingWave](https://risingwave.com) 3.1. Use it inside a
 Node.js program, or as a server that any PostgreSQL client can connect to.
 
-[Quick start](#quick-start) · [Server](#run-it-as-a-server) · [Guides](#guides) · [How it compares](#how-it-compares-with-risingwave) · [Limits](#limits)
+[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Server](#run-it-as-a-server) · [Guides](#guides) · [How it compares](#how-it-compares-with-risingwave) · [Limits](#limits)
 
 - Joins, aggregates, top-N, window functions, time windows, watermarks and
   subqueries, all kept up to date row by row.

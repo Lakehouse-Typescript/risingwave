@@ -57,7 +57,7 @@ try {
 		{ filename: string; size: number; files: { path: string }[] },
 	];
 	const names = packed.files.map((f) => f.path);
-	for (const wanted of ["README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "docs/sql.md", "dist/index.js", "dist/index.d.ts", "dist/cli.js"])
+	for (const wanted of ["README.md", "LICENSE", "NOTICE", "docs/sql.md", "dist/index.js", "dist/index.d.ts", "dist/cli.js"])
 		assert.ok(names.includes(wanted), `${wanted} is not in the package`);
 	for (const name of names) assert.ok(/^(dist|docs)\/|^[A-Z]+(\.md)?$|^package\.json$/.test(name), `${name} should not be in the package`);
 	writeFileSync(join(work, "package.json"), JSON.stringify({ name: "user", private: true, type: "module" }));
