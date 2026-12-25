@@ -15,7 +15,16 @@ export interface EquiKey {
 }
 
 /** Splits a join condition into pairs that have to be equal, and the rest. */
-export function equiKeys(join: Join): { keys: EquiKey[]; rest: BoundExpr[] } {
+export function equiKeys(join: Join): { keys: EquiKey[]; rest: BoundExpr[]; nullAware: boolean } {
+	// Only a lone membership comparison can use the global NULL bucket.
+	// A correlated predicate must first restrict the rows in the subquery.
+	if (join.type === "anti" && join.on.kind === "call" && join.on.fn.name === "is_not_false") {
+		const on = join.on.args[0]!;
+		if (on.kind === "call" && on.fn.name === "equal") {
+			const [key] = equiKeys({ ...join, on }).keys;
+			if (key) return { keys: [{ ...key, nullSafe: true }], rest: [], nullAware: true };
+		}
+	}
 	const width = join.left.schema.length;
 	const keys: EquiKey[] = [];
 	const rest: BoundExpr[] = [];
@@ -40,7 +49,7 @@ export function equiKeys(join: Join): { keys: EquiKey[]; rest: BoundExpr[] } {
 		}
 		rest.push(c);
 	}
-	return { keys, rest };
+	return { keys, rest, nullAware: false };
 }
 
 /** The key a row is joined by, or undefined when a NULL keeps it from matching. */

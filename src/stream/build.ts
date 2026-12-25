@@ -416,7 +416,7 @@ export class StreamBuilder {
 			return this.filter(joined, conjunction(parts.filter(hasNow)));
 		}
 		const semi = p.type === "semi" || p.type === "anti";
-		const { keys, rest } = equiKeys(p);
+		const { keys, rest, nullAware } = equiKeys(p);
 		const left = this.build(p.left);
 		const right = this.build(p.right);
 		const width = p.left.schema.length;
@@ -427,15 +427,20 @@ export class StreamBuilder {
 		}
 		const pairs = keys.map((k) => ({ left: this.at(left, k.left), right: this.at(right, k.right), nullSafe: k.nullSafe }));
 		const bounds = semi ? [] : this.bounds(rest.map(both), left, right);
-		const window = pairs.find(
-			(k) => k.left.kind === "input" && k.right.kind === "input" && left.marks.has(k.left.index) && right.marks.has(k.right.index),
-		);
+		const window = nullAware
+			? undefined
+			: pairs.find(
+					(k) => k.left.kind === "input" && k.right.kind === "input" && left.marks.has(k.left.index) && right.marks.has(k.right.index),
+				);
 		const at =
 			window === undefined
 				? null
 				: { left: (window.left as { index: number }).index, right: (window.right as { index: number }).index, type: window.left.type };
 		const op = this.add(
-			new HashJoin({ type: p.type, left, right, keys: pairs, rest: restCondition(rest.map(both)), window: at, bounds }, this.ctx),
+			new HashJoin(
+				{ type: p.type, left, right, nullAware, keys: pairs, rest: restCondition(rest.map(both)), window: at, bounds },
+				this.ctx,
+			),
 			left.op,
 			right.op,
 		);

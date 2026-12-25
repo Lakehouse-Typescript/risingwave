@@ -192,9 +192,6 @@ DROP TABLE orders CASCADE;
 RisingWave speaks the dialect of PostgreSQL, and some of its answers are
 others. This package gives those of RisingWave:
 
-- `x NOT IN (SELECT …)` in `WHERE` passes over NULLs in the subquery. In
-  PostgreSQL a single NULL there means that no row is left. `NOT IN (1, NULL)`
-  with a list is the same in both.
 - Rows are equal when their parts are, and NULL is then equal to NULL. So
   `ROW(1, NULL) = ROW(1, NULL)` is true, and `(a, b) IN (SELECT …)` finds rows
   with NULLs.
@@ -213,11 +210,32 @@ others. This package gives those of RisingWave:
 - `INTERVAL '0.5 seconds'` and `'100 ms'` are refused. Write `'00:00:00.5'`.
 - Statements are not grouped into transactions.
 
+## Nullable values in subqueries
+
+Scalar `NOT IN` follows [PostgreSQL subquery semantics](https://www.postgresql.org/docs/current/functions-subquery.html#FUNCTIONS-SUBQUERY-NOTIN)
+in filters, expressions and materialized views. A value passes the filter
+when every comparison is false. An empty subquery accepts every value,
+including `NULL`. With a `NULL` among the results, each comparison set
+contains either a match or an unknown, so the filter returns zero rows.
+
 ```sql
 CREATE TABLE seen (id int, note varchar);
 INSERT INTO seen VALUES (1, 'a'), (NULL, 'b');
 
-SELECT x FROM (VALUES (1), (2)) AS v (x) WHERE x NOT IN (SELECT id FROM seen);
+SELECT count(*) AS remaining FROM (VALUES (1), (2)) AS v (x)
+WHERE x NOT IN (SELECT id FROM seen);
+```
+
+```text
+remaining
+0
+```
+
+To compare only with known IDs, filter the subquery explicitly.
+
+```sql
+SELECT x FROM (VALUES (1), (2)) AS v (x)
+WHERE x NOT IN (SELECT id FROM seen WHERE id IS NOT NULL);
 ```
 
 ```text

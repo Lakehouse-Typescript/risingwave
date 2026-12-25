@@ -811,7 +811,9 @@ export class Binder extends ExprBinder {
 		}
 		let out = filter(plan, conjunction(plain));
 		for (const { sub, anti } of joins) {
-			const on = sub.mode === "exists" ? TRUE : substitute(sub.test!, [sub.left!, ...inputs(sub.plan.schema, out.schema.length)]);
+			let on = sub.mode === "exists" ? TRUE : substitute(sub.test!, [sub.left!, ...inputs(sub.plan.schema, out.schema.length)]);
+			// NOT IN passes only when every comparison is false. Both true and unknown exclude the outer row.
+			if (anti && sub.mode === "in") on = this.call("is_not_false", on);
 			out = apply(anti ? "anti" : "semi", out, sub.plan, on, sub.scope, false);
 		}
 		if (mixed.length === 0) return out;

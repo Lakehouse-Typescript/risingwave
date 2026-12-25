@@ -121,6 +121,7 @@ interface Limit extends Bound {
 
 export interface HashJoinOptions {
 	readonly type: JoinKind;
+	readonly nullAware: boolean;
 	readonly left: JoinSide;
 	readonly right: JoinSide;
 	readonly keys: readonly EquiKey[];
@@ -138,6 +139,7 @@ export interface HashJoinOptions {
  */
 export class HashJoin extends Operator {
 	private readonly type: JoinKind;
+	private readonly nullAware: boolean;
 	private readonly sides: readonly [Side, Side];
 	private readonly test: ((row: Row) => boolean) | null;
 	private readonly out = new ChunkBuilder();
@@ -157,6 +159,7 @@ export class HashJoin extends Operator {
 		super("StreamHashJoin");
 		const { type, keys, rest } = options;
 		this.type = type;
+		this.nullAware = options.nullAware;
 		const safe = keys.map((k) => k.nullSafe);
 		const constant = () => 0;
 		const keyOf = (exprs: BoundExpr[]) => (exprs.length === 0 ? constant : joinKey(exprs, safe, ctx));
@@ -173,6 +176,7 @@ export class HashJoin extends Operator {
 	/** Counts matches again after a restart. */
 	private recount(): void {
 		this.restoring = false;
+		if (this.nullAware) return;
 		const [left, right] = this.sides;
 		const semi = this.type === "semi" || this.type === "anti";
 		if (!semi && !left.outer && !right.outer) return;
@@ -194,7 +198,8 @@ export class HashJoin extends Operator {
 		const semi = this.type === "semi" || this.type === "anti";
 		for (let i = 0; i < chunk.rows.length; i++) {
 			const added = chunk.op(i) > 0;
-			if (semi) this.semi(chunk.rows[i]!, added, port);
+			if (this.nullAware) this.notIn(chunk.rows[i]!, added, port);
+			else if (semi) this.semi(chunk.rows[i]!, added, port);
 			else this.change(chunk.rows[i]!, added, port);
 			if (this.out.length >= 4096) this.emit(this.out.take());
 		}
@@ -247,6 +252,31 @@ export class HashJoin extends Operator {
 		}
 		side.enter(k, { row, degree });
 		side.state.put(row);
+	}
+
+	/** For NOT IN, a right NULL excludes every row and any right row excludes a left NULL. */
+	private notIn(row: Row, added: boolean, port: number): void {
+		const [left, right] = this.sides;
+		const own = this.sides[port]!;
+		const key = own.key(row)!;
+		if (port === 0) {
+			if (right.size === 0 || (key !== null && !right.buckets.has(null) && !right.buckets.has(key))) {
+				this.out.add(added ? INSERT : DELETE, row);
+			}
+		} else {
+			// Inspect the right side before the change. Only first inserts and last deletes alter membership.
+			const threshold = added ? 0 : 1;
+			const change = (bucket: Bucket | undefined) => {
+				if (bucket) for (const entry of bucket.entries) this.out.add(added ? DELETE : INSERT, entry.row);
+			};
+			if (right.size === threshold) change(left.buckets.get(null));
+			if ((right.buckets.get(key)?.entries.length ?? 0) === threshold) {
+				if (key === null) {
+					for (const [k, bucket] of left.buckets) if (k !== null && !right.buckets.has(k)) change(bucket);
+				} else if (!right.buckets.has(null)) change(left.buckets.get(key));
+			}
+		}
+		this.store(own, key, row, added, 0);
 	}
 
 	/** Passes on rows of the left side that have, or do not have, a match. */

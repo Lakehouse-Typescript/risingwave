@@ -1,0 +1,137 @@
+statement ok
+set rw_implicit_flush = true
+
+statement ok
+create table orders (id int primary key, customer int, region int)
+
+statement ok
+create table refunds (id int primary key, customer int, region int)
+
+statement ok
+insert into orders values (1, 10, 1), (2, 20, 1), (3, null, 1), (4, 30, 2)
+
+statement ok
+create materialized view outstanding as select id from orders where customer not in (select customer from refunds)
+
+statement ok
+create materialized view by_region as select o.id from orders o where o.customer not in (select r.customer from refunds r where r.region = o.region)
+
+# The empty subquery accepts even a null outer value.
+query rowsort
+select * from outstanding
+----
+1
+2
+3
+4
+
+statement ok
+insert into refunds values (1, 10, 1), (2, 10, 1)
+
+query rowsort
+select id from orders where customer not in (select customer from refunds)
+----
+2
+4
+
+query rowsort
+select * from outstanding
+----
+2
+4
+
+statement ok
+insert into refunds values (3, null, 1), (4, null, 1)
+
+query
+select count(*) from orders where customer not in (select customer from refunds)
+----
+0
+
+query
+select count(*) from outstanding
+----
+0
+
+query
+select * from by_region
+----
+4
+
+query rowsort
+select id from orders where customer in (select customer from refunds)
+----
+1
+
+query rowsort
+select o.id from orders o where not exists (select 1 from refunds r where r.customer = o.customer)
+----
+2
+3
+4
+
+statement ok
+delete from refunds where id = 3
+
+query
+select count(*) from outstanding
+----
+0
+
+statement ok
+delete from refunds where id = 4
+
+query rowsort
+select * from outstanding
+----
+2
+4
+
+statement ok
+delete from refunds
+
+query rowsort
+select * from by_region
+----
+1
+2
+3
+4
+
+# A null on the right also blocks rows arriving later on the left.
+statement ok
+insert into refunds values (5, null, 2)
+
+statement ok
+insert into orders values (5, 50, 1), (6, null, 2)
+
+query
+select count(*) from outstanding
+----
+0
+
+statement ok
+insert into refunds values (6, 50, 1), (7, 50, 1)
+
+statement ok
+delete from refunds where id = 5 or id = 6
+
+query rowsort
+select * from outstanding
+----
+1
+2
+4
+
+statement ok
+delete from refunds where id = 7
+
+query rowsort
+select * from outstanding
+----
+1
+2
+3
+4
+5
+6

@@ -204,7 +204,7 @@ export class BatchExecutor {
 	private *join(whole: Join): Generator<Batch> {
 		const { ctx } = this;
 		const p = yield* this.lookup(whole);
-		const { keys, rest } = equiKeys(p);
+		const { keys, rest, nullAware } = equiKeys(p);
 		const condition = restCondition(rest);
 		const test = condition === null ? null : compileCondition(condition, ctx);
 		if (keys.length === 0) {
@@ -240,6 +240,18 @@ export class BatchExecutor {
 			return;
 		}
 		const table = yield* this.hashTable(p.right, rightKey);
+		if (nullAware) {
+			if (table.has(null)) return;
+			for (const rows of this.run(p.left)) {
+				yield table.size === 0
+					? rows
+					: rows.filter((row) => {
+							const key = leftKey(row);
+							return key !== null && key !== undefined && !table.has(key);
+						});
+			}
+			return;
+		}
 		const { type } = p;
 		const nulls: Row = p.right.schema.map(() => null);
 		const keepRight = type === "right" || type === "full";

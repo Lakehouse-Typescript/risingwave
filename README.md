@@ -1,5 +1,7 @@
 # risingwave
 
+Node.js 22.15+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+
 A streaming SQL database in TypeScript. You write queries as materialized
 views, and the database keeps their results up to date while rows come and go.
 It speaks the SQL of [RisingWave](https://risingwave.com) 3.1. Use it inside a
@@ -25,6 +27,9 @@ Use Node.js 22.15 or later.
 ```sh
 npm install risingwave
 ```
+
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
+The view updates as the three purchases arrive.
 
 ```ts
 import { RisingWave } from "risingwave";
@@ -192,3 +197,6 @@ tells how to run the tests of RisingWave.
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+[lh-pkg]: https://www.npmjs.com/package/risingwave
+[lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs

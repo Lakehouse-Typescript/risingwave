@@ -12,9 +12,9 @@ const VIEWS: Record<string, string> = {
 };
 
 /** Runs the writer for a while and kills it. Gives the last step that was confirmed. */
-function writeAndKill(dir: string, from: number, seed: number, forMs: number): Promise<number> {
+function writeAndKill(dir: string, from: number, round: number, forMs: number): Promise<number> {
 	return new Promise((resolve, reject) => {
-		const p = fork(new URL("./crash-worker.ts", import.meta.url), [dir, String(from), String(seed)], {
+		const p = fork(new URL("./crash-worker.ts", import.meta.url), [dir, String(from), String(round)], {
 			stdio: ["ignore", "inherit", "inherit", "ipc"],
 			execArgv: process.execArgv.filter((a) => a !== "--test"),
 		});
@@ -31,7 +31,7 @@ test("nothing that was confirmed is lost when the process is killed", { timeout:
 	const dir = await tempDir(t);
 	let from = 0;
 	for (let round = 0; round < ROUNDS; round++) {
-		const confirmed = await writeAndKill(dir, from, 17 + round, 60 + ((round * 97) % 400));
+		const confirmed = await writeAndKill(dir, from, round, 60 + ((round * 97) % 400));
 		const db = await RisingWave.open({ dataDir: dir });
 		assert.deepEqual(db.problems, []);
 		const { rows } = await db.query<{ top: number }>("SELECT max(id) / 10 AS top FROM t");

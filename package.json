@@ -1,7 +1,7 @@
 {
 	"name": "risingwave",
 	"version": "0.1.0",
-	"description": "A streaming SQL database in TypeScript: incrementally maintained materialized views, RisingWave-compatible SQL, embedded or over the PostgreSQL wire protocol.",
+	"description": "Run streaming SQL and maintain materialized views with a RisingWave-compatible TypeScript database.",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/Lakehouse-Typescript/risingwave.git"
@@ -20,7 +20,9 @@
 		"postgres",
 		"stream-processing",
 		"typescript",
-		"nodejs"
+		"nodejs",
+		"streaming-sql",
+		"embedded-database"
 	],
 	"license": "Apache-2.0",
 	"type": "module",
@@ -67,7 +69,7 @@
 		"check:package": "node --experimental-strip-types --no-warnings scripts/check-package.ts",
 		"check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:dist && npm run check:docs && npm run check:package",
 		"bench": "node --experimental-strip-types --no-warnings bench/run.ts",
-		"prepack": "npm run build"
+		"prepack": "npm run build -- --sourceMap false --inlineSources false"
 	},
 	"dependencies": {
 		"postgres-protocol": ">=0.3.0"
