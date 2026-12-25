@@ -1,6 +1,6 @@
 {
 	"name": "risingwave",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Run streaming SQL and maintain materialized views with a RisingWave-compatible TypeScript database.",
 	"repository": {
 		"type": "git",
