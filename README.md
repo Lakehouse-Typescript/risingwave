@@ -184,6 +184,23 @@ rows with eight views take 1.9 GB.
 - **Not here:** change data capture straight from a database, cloud storage,
   Iceberg, and functions in Python, Rust or Java.
 
+## Finish a subscription
+
+```js
+async function firstUpdate(db, signal) {
+  for await (const batch of db.subscribe("totals", { snapshot: false, signal })) {
+    return batch.changes;
+  }
+  return [];
+}
+```
+
+Returning from the loop closes the iterator and leaves later buffered
+changes unread. To interrupt a pending read, pass an `AbortController`'s
+signal and call `controller.abort()`. The pending read rejects with the
+signal reason and the subscription stops delivering buffered changes.
+Open a new subscription with `snapshot: true` to start with the current rows.
+
 ## Development
 
 ```sh
