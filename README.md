@@ -201,6 +201,37 @@ signal and call `controller.abort()`. The pending read rejects with the
 signal reason and the subscription stops delivering buffered changes.
 Open a new subscription with `snapshot: true` to start with the current rows.
 
+## Rebuild after an interruption
+
+A fresh snapshot represents current state. Replace your local view with it, then apply live changes. This example disconnects after the first snapshot, writes another row while offline and reconnects to the same database.
+
+```ts
+import { RisingWave } from "risingwave";
+
+const db = await RisingWave.open();
+try {
+  await db.exec("CREATE TABLE readings (id int PRIMARY KEY)");
+  await db.insert("readings", [{ id: 1 }]);
+  const first = db.subscribe<{ id: number }>("readings", { snapshot: true });
+  for await (const batch of first) {
+    console.log(batch.changes.map(c => c.row.id)); // [1]
+    break;
+  }
+  await db.insert("readings", [{ id: 2 }]);
+  const current = new Set<number>();
+  for await (const batch of db.subscribe<{ id: number }>("readings", { snapshot: true })) {
+    for (const { op, row } of batch.changes) {
+      if (op === "delete") current.delete(row.id);
+      else current.add(row.id);
+    }
+    if (current.size === 2) break;
+  }
+  console.log([...current].sort()); // [1, 2]
+} finally {
+  await db.close();
+}
+```
+
 ## Development
 
 ```sh
