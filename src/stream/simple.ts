@@ -394,7 +394,10 @@ export class Union extends Operator {
 
 /** Drops rows that come too late, and announces how far the time column has got. */
 export class WatermarkFilter extends Operator {
-	private readonly column: number;
+	readonly column: number;
+	/** Diagnostic counters for this operator instance, separate from checkpointed state. */
+	lateRows = 0n;
+	nullRows = 0n;
 	private readonly delayed: (row: Row) => Value;
 	private readonly compare: (a: Value, b: Value) => number;
 	private current: Value = null;
@@ -427,9 +430,14 @@ export class WatermarkFilter extends Operator {
 		this.emit(
 			before === null || this.pass
 				? chunk
-				: select(chunk, (row) => {
+				: select(chunk, (row, i) => {
 						const t = row[this.column]!;
-						return t !== null && this.compare(t, before) >= 0;
+						if (t !== null && this.compare(t, before) >= 0) return true;
+						if (chunk.op(i) > 0) {
+							if (t === null) this.nullRows++;
+							else this.lateRows++;
+						}
+						return false;
 					}),
 		);
 	}

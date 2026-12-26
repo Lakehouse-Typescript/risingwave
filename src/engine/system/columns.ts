@@ -124,6 +124,7 @@ rw_catalog.rw_users: id int4, name varchar, is_super bool, create_db bool, creat
 rw_catalog.rw_views: id int4, name varchar, schema_id int4, owner int4, definition varchar, acl varchar[], created_at timestamptz, created_at_cluster_version varchar
 rw_catalog.rw_worker_actor_count*: worker_id int4, parallelism int4, actor_count int8
 rw_catalog.rw_worker_nodes: id int4, host varchar, port varchar, type varchar, state varchar, parallelism int4, is_streaming bool, is_serving bool, internal_rpc_host_addr varchar, rw_version varchar, system_total_memory_bytes int8, system_total_cpu_cores int8, started_at timestamptz, resource_group varchar, is_iceberg_compactor bool
+rw_catalog.rw_watermark_metrics: job_id int4, schema_name varchar, job_name varchar, operator_id int4, column_index int4, late_rows int8, null_rows int8
 `;
 
 /**

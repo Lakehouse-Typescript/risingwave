@@ -2,6 +2,7 @@ import { totalmem } from "node:os";
 import type { CatalogObject, SourceObject, TableObject } from "../../catalog/objects.ts";
 import { VERSION_TEXT as VERSION } from "../../plan/system-functions.ts";
 import type { SqlOption } from "../../sql/ast.ts";
+import { WatermarkFilter } from "../../stream/simple.ts";
 import { type Json, JsonObject } from "../../types/jsonb.ts";
 import type { Value } from "../../types/value.ts";
 import { loadedText } from "../cluster.ts";
@@ -336,6 +337,24 @@ rowsOf("rw_catalog.rw_internal_table_info", (s) =>
 );
 rowsOf("rw_catalog.rw_internal_tables", (s) =>
 	jobs(s).flatMap(({ job, o }) => internal(job).map((t) => ({ ...base(s, o), definition: "", id: t.id, name: t.name, job_id: o.id }))),
+);
+rowsOf("rw_catalog.rw_watermark_metrics", (s) =>
+	jobs(s).flatMap(({ job, o }) =>
+		job.operators.flatMap((op, i) => {
+			if (!(op instanceof WatermarkFilter)) return [];
+			return [
+				{
+					job_id: o.id,
+					schema_name: o.schema,
+					job_name: o.name,
+					operator_id: i,
+					column_index: op.column,
+					late_rows: op.lateRows,
+					null_rows: op.nullRows,
+				},
+			];
+		}),
+	),
 );
 rowsOf("rw_catalog.rw_table_stats", (s) =>
 	jobs(s).flatMap(({ job, o }) => (job.materialize === null ? [] : [{ id: o.id, total_key_count: BigInt(job.materialize.tree.size) }])),

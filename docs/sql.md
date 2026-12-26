@@ -93,6 +93,18 @@ with every change.
 rows can come. With `EMIT ON WINDOW CLOSE` a window is shown once, when no more
 rows can come, and later rows for it are dropped.
 
+A filter compares a whole input chunk with the watermark from before that
+chunk. The maximum timestamp in the chunk advances the watermark for the
+next one. A timestamp equal to the watermark passes. Once a watermark exists,
+earlier timestamps and NULL timestamps are dropped. An INSERT count reports
+submitted rows, so it can exceed the number retained.
+
+Query `rw_catalog.rw_watermark_metrics` for `schema_name`, `job_name`, and
+the counts of rejected positive changes with old timestamps (`late_rows`)
+or missing timestamps (`null_rows`). These counters are local to each running
+filter and restart at zero when the job is rebuilt or the database reopens.
+The watermark itself survives a restart. Operator and column indexes start at zero.
+
 ```sql
 SET implicit_flush = true;
 
