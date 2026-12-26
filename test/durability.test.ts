@@ -7,6 +7,9 @@ import { setTimeout } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import { Database } from "../src/engine/database.ts";
 import { RisingWave, SqlState } from "../src/index.ts";
+import { Aggregate } from "../src/stream/aggregate.ts";
+import { StreamBuilder } from "../src/stream/build.ts";
+import type { StateLog } from "../src/stream/state.ts";
 import { openDb, rowsOf, tempDir, until } from "./helpers.ts";
 
 /** Statements that leave some state in every kind of operator. */
@@ -85,6 +88,48 @@ test("a database comes back as it was", async (t) => {
 		Object.assign(before, now);
 		await again.close();
 	}
+});
+
+test("closed windows leave their results but no DISTINCT counters in the checkpoint", async (t) => {
+	const dataDir = await tempDir(t);
+	// Count the rows actually read from disk, including any discarded during recovery.
+	const previous = StreamBuilder.onStream;
+	t.after(() => {
+		StreamBuilder.onStream = previous;
+	});
+	let logs: StateLog[] = [];
+	let reads: (() => number)[] = [];
+	StreamBuilder.onStream = ({ op }) => {
+		if (!(op instanceof Aggregate)) return;
+		logs = op.states.slice(1);
+		reads = logs.map((log) => {
+			const restore = t.mock.method(log, "restore");
+			return () => restore.mock.callCount();
+		});
+	};
+	let db = await RisingWave.open({ dataDir });
+	t.after(() => db.close());
+	const reopen = async () => {
+		await db.close();
+		db = await RisingWave.open({ dataDir });
+		assert.deepEqual(db.problems, []);
+		return reads.map((count) => count());
+	};
+	await db.exec(`
+		CREATE TABLE e (g int, v int, at timestamp, WATERMARK FOR at AS at - interval '5 seconds') APPEND ONLY;
+		CREATE MATERIALIZED VIEW counts AS
+			SELECT g, window_start, count(DISTINCT v) AS n, sum(DISTINCT v) FILTER (WHERE v > 1) AS s
+			FROM tumble(e, at, interval '10 seconds') GROUP BY g, window_start EMIT ON WINDOW CLOSE;
+		INSERT INTO e VALUES (1,1,'2024-01-01 00:00:01'), (1,1,'2024-01-01 00:00:02'), (1,NULL,'2024-01-01 00:00:03'),
+			(2,1,'2024-01-01 00:00:04'), (1,2,'2024-01-01 00:00:15');
+	`);
+	assert.deepEqual(await reopen(), [1, 1]);
+	// Simulate an older checkpoint that kept the first counter after its group closed.
+	t.mock.method(logs[0]!, "delete", () => {});
+	await db.exec(`INSERT INTO e VALUES (1,2,'2024-01-01 00:00:10'), (1,3,'2024-01-01 00:00:12'), (1,4,'2024-01-01 00:00:25')`);
+	assert.deepEqual(await reopen(), [3, 1]);
+	assert.deepEqual(await reopen(), [1, 1]);
+	assert.deepEqual(await rowsOf(db, "SELECT g, n::int, s::int FROM counts"), ["[1,1,null]", "[1,2,5]", "[2,1,null]"]);
 });
 
 test("what a statement has confirmed survives a crash", async (t) => {

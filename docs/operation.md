@@ -53,6 +53,11 @@ What needs the least:
 - `CREATE TABLE … APPEND ONLY WITH (retention_seconds = …)`, which drops old
   rows.
 
+When the watermark closes a group, the view keeps its result and releases
+the counters for aggregates such as `count(DISTINCT customer)`. Opening an
+older database removes any leftover counters for closed groups from the next
+checkpoint. Disk space is reclaimed when the files are merged.
+
 Give Node.js enough room with `--max-old-space-size`, in MB:
 
 ```sh

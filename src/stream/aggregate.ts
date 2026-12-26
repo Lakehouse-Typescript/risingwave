@@ -73,39 +73,71 @@ interface Materialized {
 class Distinct {
 	readonly state: StateLog;
 	private readonly counts = new Map<Key, number>();
+	/** Windowed groups can go away without individual retractions. Keep their values together for deletion. */
+	private readonly byGroup: Map<Key, Map<Key, { value: Value; count: number }>> | null;
 	private readonly value: Evaluator;
 	private readonly ops: ValueOps;
 
-	constructor(groupTypes: readonly DataType[], arg: BoundExpr, ctx: StreamContext) {
+	constructor(groupTypes: readonly DataType[], arg: BoundExpr, ctx: StreamContext, windowGroups: ReadonlyMap<Key, Group> | null) {
 		this.value = compile(arg, ctx);
 		this.ops = opsOf(arg.type);
+		this.byGroup = windowGroups === null ? null : new Map();
 		const types = [...groupTypes, arg.type, DataType.float8];
 		const n = groupTypes.length;
 		const columns = Array.from({ length: n }, (_, i) => i);
 		const groupKey = rowKey(types, columns);
-		this.state = new StateLog(types, [...columns, n], (row) => this.counts.set(this.key(groupKey(row), row[n]!), row[n + 1] as number));
+		this.state = new StateLog(types, [...columns, n], (row) => {
+			const group = groupKey(row);
+			// Groups restore first. Older checkpoints kept counters for windows that had already closed.
+			if (windowGroups !== null && !windowGroups.has(group)) {
+				this.state.open();
+				this.state.delete(row);
+				return;
+			}
+			this.adjust(group, row[n]!, row[n + 1] as number);
+		});
 	}
 
-	private key(group: Key, v: Value): Key {
-		const k = typeof group === "string" ? `${group.length}:${group}` : `${String(group)};`;
-		return k + keyPart(this.ops, v);
+	private adjust(group: Key, v: Value, delta: number): number {
+		if (this.byGroup === null) {
+			const prefix = typeof group === "string" ? `${group.length}:${group}` : `${String(group)};`;
+			const k = prefix + keyPart(this.ops, v);
+			const count = (this.counts.get(k) ?? 0) + delta;
+			if (count > 0) this.counts.set(k, count);
+			else this.counts.delete(k);
+			return count;
+		}
+		let counts = this.byGroup.get(group);
+		if (counts === undefined) this.byGroup.set(group, (counts = new Map()));
+		const k = v === null ? null : this.ops.key(v);
+		const entry = counts.get(k);
+		const count = (entry?.count ?? 0) + delta;
+		if (count <= 0) {
+			counts.delete(k);
+			if (counts.size === 0) this.byGroup.delete(group);
+		} else if (entry === undefined) counts.set(k, { value: v, count });
+		else entry.count = count;
+		return count;
 	}
 
 	/** True when the change makes a value appear or disappear. */
 	change(group: Group, row: Row, added: boolean): boolean {
 		const v = this.value(row);
-		const k = this.key(group.key, v);
-		const before = this.counts.get(k) ?? 0;
-		const after = added ? before + 1 : before - 1;
-		const stored = [...group.row, v, after];
-		if (after <= 0) {
-			this.counts.delete(k);
-			this.state.delete(stored);
-			return before > 0;
+		const count = this.adjust(group.key, v, added ? 1 : -1);
+		if (this.state.recording) {
+			if (count > 0) this.state.put([...group.row, v, count]);
+			else this.state.delete([...group.row, v]);
 		}
-		this.counts.set(k, after);
-		this.state.put(stored);
-		return before === 0;
+		return added ? count === 1 : count === 0;
+	}
+
+	forget(group: Group): void {
+		if (this.byGroup === null) return;
+		const counts = this.byGroup.get(group.key);
+		if (counts === undefined) return;
+		this.byGroup.delete(group.key);
+		if (!this.state.recording) return;
+		for (const { value } of counts.values()) this.state.delete([...group.row, value]);
 	}
 }
 
@@ -183,10 +215,10 @@ export class Aggregate extends Operator {
 
 	private prepare(call: AggCall, index: number, groupTypes: readonly DataType[], ctx: StreamContext): Call {
 		const { agg, args } = call;
-		const { input } = this.options;
+		const { input, window } = this.options;
 		const filter = call.filter === undefined ? null : compile(call.filter, ctx);
 		const [a = NOTHING, b = NOTHING] = args.map((e) => compile(e, ctx));
-		const distinct = call.distinct ? new Distinct(groupTypes, args[0]!, ctx) : null;
+		const distinct = call.distinct ? new Distinct(groupTypes, args[0]!, ctx, window === null ? null : this.groups) : null;
 		const types = args.map((e) => e.type);
 		const inPlace = call.orderBy.length === 0 && (agg.invertible || (agg.compact && input.appendOnly && !agg.ordered));
 		if (inPlace) return { filter, a, b, distinct, create: agg.create(types, call.direct, agg.invertible), materialized: null };
@@ -408,7 +440,8 @@ export class Aggregate extends Operator {
 		for (const w of done) {
 			for (const g of [...w.groups]) {
 				if (this.options.onClose) this.out.add(INSERT, this.result(g));
-				for (const [i, { materialized }] of this.calls.entries()) {
+				for (const [i, { distinct, materialized }] of this.calls.entries()) {
+					distinct?.forget(g);
 					if (materialized === null) continue;
 					const { state, all } = materialized;
 					for (const row of all === null ? g.heaps[i]! : [...all.rows.of(g.row)]) {

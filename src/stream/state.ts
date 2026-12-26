@@ -25,6 +25,11 @@ export class StateLog {
 		this.log ??= { rows: [], live: [] };
 	}
 
+	/** Whether it is necessary to build rows for the next checkpoint. */
+	get recording(): boolean {
+		return this.log !== null;
+	}
+
 	put(row: Row): void {
 		if (this.log === null) return;
 		this.log.rows.push(row);
