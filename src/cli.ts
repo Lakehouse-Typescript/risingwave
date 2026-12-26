@@ -29,6 +29,7 @@ Options:
 const { values } = (() => {
 	try {
 		return parseArgs({
+			args: process.argv.length === 3 && process.argv[2] === "-h" ? ["--help"] : process.argv.slice(2),
 			options: {
 				"data-dir": { type: "string", short: "d" },
 				port: { type: "string", short: "p", default: "4566" },
