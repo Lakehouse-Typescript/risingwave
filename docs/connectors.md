@@ -76,8 +76,8 @@ Messages are read with the schema they were written with. A message whose
 schema the registry does not know is left out and reported. When the registry
 cannot be reached, the source waits for it.
 
-What does not fit into a column becomes NULL, and a message that cannot be read
-at all is left out. Both show in `db.problems`.
+The source converts incompatible field values to NULL and skips unreadable
+messages. Check `db.problems` for both kinds of diagnostic.
 
 ## Files
 

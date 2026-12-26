@@ -30,25 +30,15 @@ psql, JDBC, psycopg, asyncpg, node-postgres and postgres.js have been run
 against the server. Avro and Protobuf messages in the tests are written by
 `fastavro` and `protoc`.
 
-## What is missing
+## Connecting an application
 
-**Connectors.** Change data capture straight from PostgreSQL, MySQL, SQL Server
-and MongoDB (their Debezium events in Kafka can be read); Pulsar, Kinesis,
-Pub/Sub, NATS and MQTT; S3 and other cloud storage; Iceberg; and all sinks but
-Kafka, files, tables and your own. AWS Glue as a schema registry. Webhooks over
-WebSocket.
+- **Change data capture.** Send PostgreSQL, MySQL, SQL Server, and MongoDB changes through Debezium and Kafka. The database consumes the Kafka events. Debezium connects to the source database.
+- **Sources and sinks.** Use [Kafka, files, or webhooks](connectors.md) for input. Write to Kafka, files, or tables. For other systems, implement a [source](connectors.md#a-source-of-your-own) or [sink](connectors.md#a-sink-of-your-own).
+- **Functions.** Define [SQL, JavaScript, or TypeScript functions](sql.md#functions). Enable the `javascript` option for JavaScript, or register TypeScript functions in the host program.
+- **Row timestamps.** Use a column with `DEFAULT now()` to record insertion time. To track the most recent write, set a timestamp explicitly on each update.
+- **Execution.** Queries run in a single process. The parser accepts `ALTER … SET PARALLELISM` and keeps execution on the same thread.
 
-**Functions.** Functions in Python, Rust and WebAssembly, functions on another
-server, asynchronous functions, `ai_decide` and `openai_embedding`.
-
-**The column `_rw_timestamp`** of every table, which tells when a row was last
-written. A column with `DEFAULT now()` tells at least when it was added.
-
-**What belongs to a cluster.** Several nodes, resource groups, `ALTER … SET
-PARALLELISM` (accepted, without effect), compaction groups, `DESCRIBE
-FRAGMENTS`, tables that show internal state, and engine settings for one job.
-
-## What is different on purpose
+## SQL behavior
 
 **More is allowed.** Cross joins and joins without an equality in views; window
 functions without `PARTITION BY` in views; outer columns in lambdas; `PREPARE`;

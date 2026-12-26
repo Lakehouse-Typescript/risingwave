@@ -7,7 +7,7 @@ views, and the database keeps their results up to date while rows come and go.
 It speaks the SQL of [RisingWave](https://risingwave.com) 3.1. Use it inside a
 Node.js program, or as a server that any PostgreSQL client can connect to.
 
-[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Server](#run-it-as-a-server) · [Guides](#guides) · [How it compares](#how-it-compares-with-risingwave) · [Limits](#limits)
+[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Server](#run-it-as-a-server) · [Guides](#guides) · [How it compares](#how-it-compares-with-risingwave) · [Deployment planning](#deployment-planning)
 
 - Joins, aggregates, top-N, window functions, time windows, watermarks and
   subqueries, all kept up to date row by row.
@@ -173,16 +173,12 @@ RisingWave, which uses all four cores while this package uses one. `npm run
 bench` runs them again. The views hold all their state in memory: the million
 rows with eight views take 1.9 GB.
 
-## Limits
+## Deployment planning
 
-- **One process, one thread.** A large change holds up everything else in the
-  process while it runs: 0.4 seconds for 20,000 rows under eight views.
-- **The data has to fit in memory.** The directory on disk is for coming back
-  after a restart.
-- **Sinks can repeat.** A batch that was not confirmed before a crash is
-  written again.
-- **Not here:** change data capture straight from a database, cloud storage,
-  Iceberg, and functions in Python, Rust or Java.
+- **Size memory for the working set.** Tables and views live in memory. The disk directory restores their state after a restart.
+- **Choose a batch size.** One thread applies changes in order. In the benchmark above, a batch of 20,000 rows occupied the thread for 0.4 seconds across eight views.
+- **Make sink writes idempotent.** Recovery replays batches that were awaiting confirmation when the process stopped.
+- **Stream database changes through Kafka.** Read [Debezium events](docs/connectors.md#formats) and extend queries with [SQL, JavaScript, or TypeScript functions](docs/sql.md#functions).
 
 ## Finish a subscription
 
