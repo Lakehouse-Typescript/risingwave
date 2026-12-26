@@ -395,6 +395,7 @@ export class Union extends Operator {
 /** Drops rows that come too late, and announces how far the time column has got. */
 export class WatermarkFilter extends Operator {
 	readonly column: number;
+	private readonly onDrop: StreamContext["onWatermarkDrop"];
 	/** Diagnostic counters for this operator instance, separate from checkpointed state. */
 	lateRows = 0n;
 	nullRows = 0n;
@@ -408,6 +409,7 @@ export class WatermarkFilter extends Operator {
 
 	constructor(column: number, expr: BoundExpr, ctx: StreamContext, pass = false) {
 		super("StreamWatermarkFilter");
+		this.onDrop = ctx.onWatermarkDrop;
 		this.pass = pass;
 		this.column = column;
 		this.delayed = compile(expr, ctx);
@@ -422,6 +424,8 @@ export class WatermarkFilter extends Operator {
 
 	push(chunk: Chunk): void {
 		const before = this.current;
+		let late = 0;
+		let missing = 0;
 		for (let i = 0; i < chunk.rows.length; i++) {
 			if (chunk.op(i) < 0) continue;
 			const v = this.delayed(chunk.rows[i]!);
@@ -434,12 +438,20 @@ export class WatermarkFilter extends Operator {
 						const t = row[this.column]!;
 						if (t !== null && this.compare(t, before) >= 0) return true;
 						if (chunk.op(i) > 0) {
-							if (t === null) this.nullRows++;
-							else this.lateRows++;
+							if (t === null) missing++;
+							else late++;
 						}
 						return false;
 					}),
 		);
+		if (late) {
+			this.lateRows += BigInt(late);
+			this.onDrop?.("late", late);
+		}
+		if (missing) {
+			this.nullRows += BigInt(missing);
+			this.onDrop?.("null", missing);
+		}
 	}
 
 	override watermark(column: number, value: Value): void {

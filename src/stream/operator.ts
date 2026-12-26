@@ -5,6 +5,7 @@ import type { StateLog } from "./state.ts";
 
 export interface StreamContext extends EvalContext {
 	readonly lenient: true;
+	readonly onWatermarkDrop?: (reason: "late" | "null", count: number) => void;
 	readonly zone: string;
 }
 

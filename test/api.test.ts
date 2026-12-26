@@ -355,7 +355,8 @@ test("a database that cannot open lets go of its directory", async (t) => {
 test("watermark counters distinguish late and null rows and reset on reopen", async (t) => {
 	const dataDir = await tempDir(t);
 	const counters = "SELECT late_rows, null_rows FROM rw_catalog.rw_watermark_metrics WHERE job_name = 'events'";
-	let db = await RisingWave.open({ dataDir });
+	const reports: string[] = [];
+	let db = await RisingWave.open({ dataDir, onProblem: (p) => reports.push(p.message) });
 	t.after(async () => db.close());
 	await db.exec("CREATE TABLE events (id int, at timestamp, WATERMARK FOR at AS at - interval '5 seconds') APPEND ONLY");
 	await db.query("INSERT INTO events VALUES (1, '2024-01-01 00:00:26'), (2, '2024-01-01 00:00:05')");
@@ -363,6 +364,18 @@ test("watermark counters distinguish late and null rows and reset on reopen", as
 	await db.query("INSERT INTO events VALUES (3, '2024-01-01 00:00:21'), (4, '2024-01-01 00:00:20'), (5, NULL)");
 	assert.deepEqual((await db.query("SELECT id FROM events ORDER BY id")).rows, [{ id: 1 }, { id: 2 }, { id: 3 }]);
 	assert.deepEqual((await db.query(counters)).rows, [{ late_rows: 1n, null_rows: 1n }]);
+	await db.query("INSERT INTO events VALUES (7, '2024-01-01 00:00:19'), (8, '2024-01-01 00:00:20')");
+	assert.deepEqual(
+		db.problems.map(({ message, count }) => [message, count]),
+		[
+			["row dropped before the watermark", 3],
+			["row dropped with a null watermark column", 1],
+		],
+	);
+	assert.deepEqual(
+		reports,
+		db.problems.map((p) => p.message),
+	);
 	await db.close();
 	db = await RisingWave.open({ dataDir });
 	assert.deepEqual((await db.query(counters)).rows, [{ late_rows: 0n, null_rows: 0n }]);

@@ -97,7 +97,9 @@ A filter compares a whole input chunk with the watermark from before that
 chunk. The maximum timestamp in the chunk advances the watermark for the
 next one. A timestamp equal to the watermark passes. Once a watermark exists,
 earlier timestamps and NULL timestamps are dropped. An INSERT count reports
-submitted rows, so it can exceed the number retained.
+submitted rows, so it can exceed the number retained. The database reports
+late and null drops separately through `db.problems` and `onProblem`.
+The problem count measures dropped rows, including multiple rows in one chunk.
 
 Query `rw_catalog.rw_watermark_metrics` for `schema_name`, `job_name`, and
 the counts of rejected positive changes with old timestamps (`late_rows`)

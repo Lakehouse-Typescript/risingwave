@@ -155,17 +155,25 @@ export class Cluster {
 
 	/** Context for the expressions of a streaming job. */
 	streamContext(zone: string, name: string): StreamContext {
-		return { lenient: true, zone, now: this.now, proctime: this.proctime, onError: (e) => this.report(name, e.message) };
+		return {
+			lenient: true,
+			zone,
+			now: this.now,
+			proctime: this.proctime,
+			onError: (e) => this.report(name, e.message),
+			onWatermarkDrop: (reason, count) =>
+				this.report(name, reason === "late" ? "row dropped before the watermark" : "row dropped with a null watermark column", count),
+		};
 	}
 
 	/** Remembers a problem that did not stop anything. */
-	report(source: string, message: string): void {
+	report(source: string, message: string, count = 1): void {
 		const known = this.problems.find((p) => p.source === source && p.message === message);
 		if (known !== undefined) {
-			known.count++;
+			known.count += count;
 			return;
 		}
-		const problem: Problem = { at: new Date(), source, message, count: 1 };
+		const problem: Problem = { at: new Date(), source, message, count };
 		this.problems.push(problem);
 		callback(this.onProblem, problem);
 		if (this.problems.length > 1000) this.problems.shift();
