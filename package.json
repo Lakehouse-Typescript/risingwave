@@ -1,6 +1,6 @@
 {
 	"name": "risingwave",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"description": "Run streaming SQL in TypeScript and keep materialized views up to date as rows arrive and change.",
 	"repository": {
 		"type": "git",
