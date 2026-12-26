@@ -1,4 +1,6 @@
-# RisingWave features
+# RisingWave TypeScript features
+
+[Quick start](README.md#quick-start) · [risingwave](README.md)
 
 ## Maintain streaming views
 

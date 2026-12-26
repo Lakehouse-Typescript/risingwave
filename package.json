@@ -1,7 +1,7 @@
 {
 	"name": "risingwave",
 	"version": "0.1.1",
-	"description": "Run streaming SQL and maintain materialized views with a RisingWave-compatible TypeScript database.",
+	"description": "Run streaming SQL in TypeScript and keep materialized views up to date as rows arrive and change.",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/Lakehouse-Typescript/risingwave.git"

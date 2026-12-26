@@ -1,11 +1,8 @@
-# risingwave
+# RisingWave TypeScript — Streaming SQL and materialized views
 
-Node.js 22.15+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+Run streaming SQL in TypeScript and keep materialized views up to date as rows arrive and change. Use [RisingWave](https://risingwave.com) 3.1 SQL inside Node.js or connect PostgreSQL clients to the server.
 
-A streaming SQL database in TypeScript. You write queries as materialized
-views, and the database keeps their results up to date while rows come and go.
-It speaks the SQL of [RisingWave](https://risingwave.com) 3.1. Use it inside a
-Node.js program, or as a server that any PostgreSQL client can connect to.
+Node.js 22.15+ · [`risingwave` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
 [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Server](#run-it-as-a-server) · [Guides](#guides) · [How it compares](#how-it-compares-with-risingwave) · [Deployment planning](#deployment-planning)
 
@@ -135,8 +132,8 @@ Anything that a program can read can be a source too. See
   sources and sinks
 - [Server and command line](docs/server.md): users, passwords, TLS
 - [Operation](docs/operation.md): what is stored when, memory, speed, trouble
-- [How compatible it is](docs/compatibility.md): the tests against RisingWave
-  and everything that is missing
+- [RisingWave compatibility](docs/compatibility.md) covers comparison tests,
+  connectors, and SQL behavior.
 
 ## How it compares with RisingWave
 
