@@ -4,18 +4,16 @@ Run streaming SQL in TypeScript and keep materialized views up to date as rows a
 
 Node.js 22.15+ · [`risingwave` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
-[Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Server](#run-it-as-a-server) · [Guides](#guides) · [How it compares](#how-it-compares-with-risingwave) · [Deployment planning](#deployment-planning)
+[Quick start](#quick-start) · [Streaming](#read-a-stream) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Server](#run-it-as-a-server) · [Guides](#guides) · [How it compares](#how-it-compares-with-risingwave) · [Deployment planning](#deployment-planning)
 
-- Joins, aggregates, top-N, window functions, time windows, watermarks and
-  subqueries, all kept up to date row by row.
-- Reads and writes Kafka with JSON, Avro, Protobuf and CSV, a schema registry,
-  and change events of Debezium, Maxwell and Canal. Takes webhooks and files,
-  and sources and sinks that you write yourself.
-- Keeps its data on disk when you give it a directory. What a statement has
-  confirmed survives a crash.
-- One runtime dependency, and no native code.
+- Maintain joins, aggregates, top-N results and windowed views as rows change.
+- Read and write Kafka records in JSON, Avro, Protobuf and CSV. Use a schema
+  registry and process change events from Debezium, Maxwell and Canal.
+- Connect webhooks, files and custom sources or sinks.
+- Run in memory or supply a data directory to preserve confirmed writes through
+  restarts. The TypeScript library has one runtime dependency.
 
-This is an independent project and not made by RisingWave Labs.
+This project is independent of RisingWave Labs.
 
 ## Quick start
 
@@ -60,8 +58,8 @@ a: 2 orders, 46.50
 a: 3 orders, 47.75
 ```
 
-`RisingWave.open({ dataDir: "./data" })` keeps everything on disk and goes on
-where it was the next time.
+Use `RisingWave.open({ dataDir: "./data" })` to persist tables and views.
+Reopen the same directory to continue from the saved state.
 
 ### Follow the results
 
@@ -89,7 +87,8 @@ await watching;
 await db.close();
 ```
 
-The reading of 18 degrees changes nothing, so nothing is sent for it.
+Sensor 1 keeps its maximum of 20.5 °C. Only sensor 2 sets a new maximum, so
+the subscription emits one update.
 
 ```text
 insert 1 20.5
@@ -154,11 +153,11 @@ machines, data larger than memory, Iceberg tables or its many cloud connectors.
 
 The SQL is checked against RisingWave 3.1.2 with its own test files. Of the
 16,108 checks for SQL, views and streaming, 15,923 give the same result
-(98.9%). What fails is listed under [compatibility](docs/compatibility.md).
+(98.9%). The [compatibility guide](docs/compatibility.md) documents the remaining differences.
 
-Milliseconds for a million rows on a machine with 4 cores, embedded and
-without a data directory. RisingWave runs in its single-node playground mode.
-PostgreSQL 16 makes each view once and does not keep it up to date.
+The table shows milliseconds for a million rows on four cores. The embedded engine runs in memory.
+RisingWave uses its single-node playground mode. PostgreSQL 16 measures one-time view creation,
+while the streaming engines also maintain each view as new rows arrive.
 
 | | this package | RisingWave 3.1.2 | PostgreSQL 16 |
 |---|---:|---:|---:|
@@ -248,7 +247,7 @@ npm install
 npm run check
 ```
 
-The tests need no other software. [Compatibility](docs/compatibility.md#run-the-tests-yourself)
+The tests run locally with the installed dependencies. [Compatibility](docs/compatibility.md#run-the-tests-yourself)
 tells how to run the tests of RisingWave.
 
 ### Check crash recovery

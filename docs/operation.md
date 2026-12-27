@@ -2,17 +2,16 @@
 
 ## What is stored when
 
-With a `dataDir`, a statement that changes something is confirmed once its
-changes are on disk (`fsync`). After a crash, everything confirmed is there,
-and nothing is there by halves: tables, views, the offsets of sources and what
-sinks still have to send are stored in one step.
+With `dataDir` and implicit flushing enabled, a write is acknowledged after
+`fsync`. Tables, views, source offsets, and pending sink messages are saved
+together. After a crash, they recover from the same committed state.
 
-With `SET implicit_flush = false`, which is the default for clients of the
-server, a write is confirmed before it is stored. It is stored with the next
-epoch, or by `FLUSH`. Until then a crash can lose it, as in RisingWave.
+Server clients default to `SET implicit_flush = false`. In this mode the server
+acknowledges writes before persistence. The next epoch or an explicit `FLUSH`
+makes them durable. A crash before that point can lose acknowledged writes.
 
-`background_ddl` lets `CREATE MATERIALIZED VIEW` return at once. A view that was
-not finished before a restart goes on afterwards.
+With `background_ddl`, `CREATE MATERIALIZED VIEW` returns immediately.
+A build in progress resumes after a restart.
 
 | | At least | At most |
 |---|---|---|
@@ -25,9 +24,9 @@ not finished before a restart goes on afterwards.
   another container that shares the directory. When a container was killed, a new
   one waits ten seconds to be sure that the old one is gone.
 - To back it up, close the database and copy the directory.
-- Every file has checksums. A file that was changed or damaged is refused with
-  the error `XX001` and not read in part. A record at the end that a crash has
-  cut off is dropped, since nobody was told that it was stored.
+- Checksums protect every file. A mismatch stops the read with `XX001` before
+  any partial data is returned. During recovery, the database discards a
+  truncated final record whose write was still awaiting confirmation.
 - A new version of this package can read the tables of an older one. When it
   stores the state of a view in another way, it makes that view again when the
   database opens, and `db.problems` says so.
@@ -41,13 +40,13 @@ the `fsync` on the machine that was measured.
 
 All rows and the state of all views are in memory. For the million rows of the
 benchmark with eight views that is 1.9 GB. With a data directory, a second thread
-sorts each 64 MB of changes into a file. It takes about 200 MB while it works, and
-gives them back when it has had nothing to do for some seconds.
+sorts each 64 MB of changes into a file. The thread uses about 200 MB
+while active and releases that memory after a few seconds of inactivity.
 
-What needs the least:
+To reduce memory use, choose the features that fit your workload.
 
-- `CREATE SOURCE` in place of a table with a connector, when nobody has to look
-  at single rows.
+- `CREATE SOURCE` in place of a table with a connector, when you only need
+  to query the derived results.
 - A watermark together with `EMIT ON WINDOW CLOSE`, or a join over a time
   window: what lies behind the watermark is thrown away.
 - `CREATE TABLE … APPEND ONLY WITH (retention_seconds = …)`, which drops old
@@ -80,12 +79,11 @@ CREATE TABLE t (v int) WITH (source_rate_limit = 1000);
 ALTER TABLE t SET source_rate_limit = default;
 ```
 
-## When something is wrong
+## Monitor connectors
 
-`db.problems`, `onProblem` and the output of the command tell about what no
-statement can report: a broker that cannot be reached, a message that cannot be
-read, a row that a sink refuses. A connector is started again after 0.1
-seconds, then after longer and longer times of up to 30 seconds.
+Check `db.problems`, `onProblem` and the command output for background
+diagnostics about broker connectivity, decoding and sink writes. Connector
+retries start after 0.1 seconds and back off to a maximum of 30 seconds.
 
 `EXPLAIN` shows how a query is run, and `rw_catalog` and `SHOW JOBS` show what
 is there and what is being made.

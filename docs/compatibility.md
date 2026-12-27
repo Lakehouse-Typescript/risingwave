@@ -13,10 +13,10 @@ to give. `conformance/` runs them against this package.
 | Kafka sources | 18 of 30 | 759 of 821 |
 | Kafka sinks and older formats | 11 of 16 | 608 of 630 |
 
-For a statement that has to fail, the check is that it fails. The texts of
-errors are often the same, and not always.
+For statements expected to raise an error, the suite checks the outcome and
+allows differences in diagnostic wording.
 
-These files show what somebody has thought of. So there are random tests, too:
+Randomized checks complement the SQL fixtures.
 
 - Random queries and expressions run on this package and on a real server, and
   the results are compared.
@@ -47,25 +47,25 @@ the columns of `pg_class` and other catalogs that psql asks for; `pg_size_pretty
 more formats for Kafka tables; `bootstrap-insert` of Maxwell; `fixed` and
 `timestamp-nanos` of Avro.
 
-**Results that RisingWave gets wrong.** This package gives what the query says:
+**Query results.** These cases highlight differences from RisingWave 3.1.2.
 
 - A full join keeps rows whose columns are all NULL.
 - `bool_and`, `bit_xor` and `sum` of floats are NULL for a group that has lost
   all its values. RisingWave gives true, 0 and 0 in a view.
-- `var_samp` and `stddev` of integers do not overflow.
+- `var_samp` and `stddev` handle large integer inputs.
 - `approx_count_distinct` gives the exact number.
 - `coth(0)`, `regexp_replace` with a start, and `DISTINCT` or `ORDER BY` over a
   subquery with one row.
 
-**More care.** A function that a view uses cannot be dropped. `ALTER SYSTEM`
-needs a superuser. The server does not listen on other addresses without
-passwords.
+**Access and dependencies.** Remove dependent views before dropping a function.
+`ALTER SYSTEM` requires a superuser. Configure passwords before listening on
+external addresses.
 
-**Small things.** `EXPLAIN` and the text of index definitions; the last digit
-of some floating-point results; `rw_vnode` of floats, decimals and dates;
-`pg_settings` has only the settings that exist here; a row that a sink cannot
-write stops the sink until the row is gone or the sink is changed, and
-RisingWave drops it.
+**Additional differences.** Output can vary for `EXPLAIN`, index definitions,
+the last digit of floating-point results and `rw_vnode` on floats, decimals
+and dates. `pg_settings` lists the settings available in this package.
+A rejected row pauses the sink until you remove the row or update the sink.
+RisingWave drops that row.
 
 ## Run the tests yourself
 

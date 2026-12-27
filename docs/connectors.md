@@ -12,9 +12,9 @@ A source brings rows in and a sink sends them out. Both are named in SQL with
 | `blackhole` (throws rows away) | | yes |
 | your own | yes | yes |
 
-`CREATE SOURCE` does not keep the rows. Each view reads them from the start of
-the source. `CREATE TABLE … WITH (connector = …)` keeps them, so that they can
-have a primary key, be updated, and be read again without the source.
+Use `CREATE SOURCE` for direct reads. Each view reads from the beginning of
+the external source. Use `CREATE TABLE … WITH (connector = …)` to store rows
+locally, define a primary key, update rows and query them independently.
 
 ```sql
 CREATE TABLE measured (id int, celsius double precision)
@@ -48,9 +48,10 @@ FORMAT UPSERT ENCODE JSON;
   have the names that RisingWave uses. Keep passwords out of the statement with
   [secrets](#secrets).
 - Offsets are stored in the same step as the rows they belong to, so each
-  message counts once in the views. The consumer group is not used for that.
-- A sink writes a batch again when it was not confirmed, so messages can come
-  twice after a crash. With `FORMAT UPSERT` that does no harm.
+  message counts once in the views, independently of consumer group offsets.
+- Sinks retry unconfirmed batches after a restart, so delivery is at least
+  once. Use `FORMAT UPSERT` with a stable key so the destination can apply
+  repeated updates to the same row.
 
 ## Formats
 
@@ -72,9 +73,9 @@ FORMAT PLAIN ENCODE AVRO (schema.registry = 'http://localhost:8081');
 ALTER TABLE events REFRESH SCHEMA;
 ```
 
-Messages are read with the schema they were written with. A message whose
-schema the registry does not know is left out and reported. When the registry
-cannot be reached, the source waits for it.
+The source reads each message with its writer schema. It reports and skips
+messages with unknown schema IDs. During a registry outage, the source waits
+for the registry to recover.
 
 The source converts incompatible field values to NULL and skips unreadable
 messages. Check `db.problems` for both kinds of diagnostic.
@@ -97,12 +98,13 @@ FORMAT PLAIN ENCODE JSON (force_append_only = 'true');
 The sink writes a file for each epoch with changes. While it is written, its name
 ends in `.tmp`.
 
-Files to read can end in `.gz`. New files and new lines at the end of a file are found
-every `refresh.interval.sec` seconds. Other changes to a file are not seen.
+The source accepts `.gz` files. Every `refresh.interval.sec` seconds, it checks
+for new files and appended lines. Publish a new file to capture in-place edits.
 
-A last line without a line break may be one that is still being written. It is read
-once the file has not changed for ten seconds. When more of the line comes even later,
-the whole line is read as another row, and `db.problems` tells of it.
+A newline marks a complete record. For an unterminated final line, the source
+waits for ten seconds of file inactivity before reading it. If more bytes arrive
+later, the source reads the extended line as another row and reports the replay
+in `db.problems`.
 
 ## Webhooks
 
@@ -181,8 +183,8 @@ await db.close();
 
 - When `read()` throws, it is called again after a while with the last offsets.
 - `signal` says when to stop: when the table is dropped or the database closes.
-  Pass it on to whatever `read()` waits for. `close()` waits a second for a
-  source that does not listen to it, and then goes on without it.
+  Forward the signal to each operation that `read()` awaits. `close()` gives
+  the source one second to stop before continuing.
 - `report(message)` tells of something wrong in the data. It shows in `db.problems`.
 - A source with several parts, such as partitions, gives each batch a `split`.
   `offsets` has an offset for each.
@@ -226,8 +228,7 @@ update {"id":1,"v":"b"}
 delete {"id":1,"v":"b"}
 ```
 
-`CREATE SINK … INTO a_table` needs no connector: it writes the rows of a query
-into a table.
+`CREATE SINK … INTO a_table` writes query results directly into a table.
 
 ## Secrets
 
@@ -236,5 +237,5 @@ CREATE SECRET broker_password WITH (backend = 'meta') AS 'not shown again';
 ```
 
 `properties.sasl.password = secret broker_password` then uses it. Statements
-such as `SHOW CREATE` show its name and not its value. In the data directory it
-is stored as it is, so protect the directory.
+such as `SHOW CREATE` display only the secret name. Protect the data
+directory because it stores secret values in plain text.

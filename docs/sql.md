@@ -31,10 +31,10 @@ id  cents
 
 A second row with the same primary key takes the place of the first.
 `ON CONFLICT DO NOTHING` keeps the first, `ON CONFLICT DO UPDATE IF NOT NULL`
-takes only the columns that are not NULL, and `WITH VERSION COLUMN (…)` keeps the
+applies non-NULL column values, and `WITH VERSION COLUMN (…)` keeps the
 row with the highest version.
 
-`APPEND ONLY` tables take no updates and deletes. Views on them need less
+`APPEND ONLY` tables accept inserts exclusively. Views on them use less
 memory.
 
 ## Materialized views
@@ -57,8 +57,8 @@ b         1       4      [2]
 A view follows its tables, and other views can build on it. These are kept up
 to date row by row:
 
-- inner, left, right, full, semi and anti joins, also with conditions that are
-  no equality, and cross joins
+- inner, left, right, full, semi and anti joins with equality or inequality
+  conditions, plus cross joins
 - `GROUP BY`, `GROUPING SETS`, `CUBE`, `ROLLUP`, `HAVING`, `DISTINCT`,
   `DISTINCT ON`, and all aggregates with `DISTINCT`, `ORDER BY` and `FILTER`
 - window functions, and the first rows of each group with `row_number()`,
@@ -89,9 +89,9 @@ with every change.
 
 ## Time windows and watermarks
 
-`tumble()` and `hop()` put rows into windows of time. A watermark says how late
-rows can come. With `EMIT ON WINDOW CLOSE` a window is shown once, when no more
-rows can come, and later rows for it are dropped.
+`tumble()` and `hop()` group rows into time windows. A watermark sets the
+cutoff for late rows. With `EMIT ON WINDOW CLOSE`, each window emits one
+result when the watermark closes it. The engine drops later rows for that window.
 
 A filter compares a whole input chunk with the watermark from before that
 chunk. The maximum timestamp in the chunk advances the watermark for the
@@ -187,14 +187,14 @@ DROP TABLE orders CASCADE;
   see them with the next epoch, as in RisingWave. `SET implicit_flush` changes
   it for both.
 - `EXPLAIN` has a text of its own.
-- `FOR SYSTEM_TIME AS OF` reads the past back to when `ALTER SYSTEM SET
-  time_travel_retention_ms` was run, and no further than the last opening of
-  the database.
-- `streaming_parallelism` and the like are accepted and have no effect.
-- Things that RisingWave refuses and that work here: cross joins and window
-  functions over all rows in materialized views, `PREPARE` and `EXECUTE`,
-  parameters in SQL functions both by name and by number, dropping several
-  relations at once.
+- `FOR SYSTEM_TIME AS OF` reads history starting at the later of two events,
+  the last database open and the point when you enabled retention with
+  `ALTER SYSTEM SET time_travel_retention_ms`.
+- The engine accepts settings such as `streaming_parallelism` for compatibility
+  and manages parallelism internally.
+- Additional SQL features include cross joins and window functions over all
+  rows in materialized views, `PREPARE` and `EXECUTE`, SQL function parameters
+  by name or number, and dropping several relations in one statement.
 - A regular expression that takes longer than a second, such as `^(a+)+$` on a
   long text, ends with the error `54001`. In a view its value is NULL, as for
   every other error.
@@ -203,26 +203,26 @@ DROP TABLE orders CASCADE;
 
 ## What is different from PostgreSQL
 
-RisingWave speaks the dialect of PostgreSQL, and some of its answers are
-others. This package gives those of RisingWave:
+This package follows RisingWave semantics for these PostgreSQL expressions.
 
 - Rows are equal when their parts are, and NULL is then equal to NULL. So
   `ROW(1, NULL) = ROW(1, NULL)` is true, and `(a, b) IN (SELECT …)` finds rows
   with NULLs.
 - `sum(x) OVER (ORDER BY g)` counts row by row, as if it said `ROWS`. In
   PostgreSQL rows with the same `g` get the same sum.
-- `ROLLUP`, `CUBE` and `GROUPING SETS` give nothing for a table without rows,
-  also no total.
+- `ROLLUP`, `CUBE` and `GROUPING SETS` return an empty result for an empty
+  table, including the grand total grouping set.
 - `power` and `exp` of a `numeric` are exact to about 8 digits, though they show
   more. Those of `double precision` are exact to 15.
 - `lower` and `upper` change only A to Z: `lower('É')` is `É`.
-- `to_jsonb(NULL)` is the JSON value `null`, which is not NULL.
-- A primary key takes NULL as a value, and a row with a key that is there
-  replaces the old one. There are no `UNIQUE`, `CHECK` and foreign keys.
-- `varchar(20)` and `numeric(10, 2)` are refused, as these types have no length
-  and no precision. There is no `char(n)`.
-- `INTERVAL '0.5 seconds'` and `'100 ms'` are refused. Write `'00:00:00.5'`.
-- Statements are not grouped into transactions.
+- `to_jsonb(NULL)` returns JSON `null`, distinct from SQL NULL.
+- Primary keys accept NULL. An insert with an existing key replaces that row.
+  Enforce uniqueness beyond the primary key, checks and foreign keys in your application.
+- Use `varchar` for text and `numeric` for decimals. Declare both types on
+  their own and enforce fixed widths and precision in your application.
+- Use clock syntax for fractional intervals, such as `INTERVAL '00:00:00.5'`
+  for half a second or `INTERVAL '00:00:00.1'` for 100 ms.
+- Each statement executes independently.
 
 ## Nullable values in subqueries
 

@@ -20,7 +20,7 @@ await db.close();
 
 | Option | Default | |
 |---|---|---|
-| `dataDir` | none | Where the data is kept. Without it everything is in memory and gone after `close()`. One process at a time can use a directory. |
+| `dataDir` | none | Set a directory for persistence across restarts. The default in-memory store lasts until `close()`. Each directory supports one process at a time. |
 | `epochMs` | 1000 | How often views show the data of sources. Statements that change tables make their changes visible at once. |
 | `sources`, `sinks` | | [Connectors of your own](connectors.md#a-source-of-your-own). |
 | `functions` | | [Functions of your own](#functions-of-your-own). |
@@ -28,7 +28,7 @@ await db.close();
 | `javascript` | false | Allows `CREATE FUNCTION … LANGUAGE javascript`. The code runs with the rights of the process. |
 | `settings` | | Settings that sessions start with, as `SET` takes them. |
 | `values` | | [How values come out](#types). |
-| `onProblem` | | Told about trouble that no statement reports, such as a message that cannot be read. |
+| `onProblem` | | Receives background diagnostics, including message decoding errors. |
 | `onNotice` | | Told about the notices of statements. |
 
 `close()` stores what has come in and stops the connectors. The database also
@@ -88,8 +88,8 @@ await db.close();
   statements can run inside of the loop, also on the same connection.
 - `insert(table, rows)` is the fastest way to add many rows.
 
-An `AbortSignal` stops a statement. The type in `query<User>` is what you say
-the rows are. It is not checked.
+Pass an `AbortSignal` to cancel a statement. `query<User>` declares the expected
+row shape for TypeScript. Validate rows in your application for runtime checks.
 
 A row is an object with the names of the columns, so two columns with the same
 name become one. Name them with `AS` when you need both, or ask for arrays:
@@ -115,10 +115,10 @@ writes are then faster and become visible with the next epoch, or after
 ## Follow changes
 
 `subscribe(relation, { snapshot, signal })` follows a table or a materialized
-view. It first gives the rows that are there, unless `snapshot` is false, and
-then the changes of each epoch. A change has `op` and `row`, and an update also
-has `before`. It counts from the call: nothing is missed when the loop starts
-later.
+view. By default it emits the current rows, then the changes from each epoch.
+Set `snapshot: false` to receive just the changes. Each change includes `op` and
+`row`, and updates also include `before`. The subscription captures changes from
+the moment you call `subscribe()`, even if iteration begins later.
 
 ```ts
 import { RisingWave } from "risingwave";
@@ -139,10 +139,9 @@ true insert { item: 'pen', n: 3 }
 false update { item: 'pen', n: 2 } { item: 'pen', n: 3 }
 ```
 
-The changes of an epoch belong together. For a reader that is slower than the
-changes come, epochs are merged, so that memory does not fill up. The loop ends
-when the relation is dropped and when the database is closed. When `signal` is
-aborted, it throws the reason, as everything with a signal does.
+Changes arrive in groups called epochs. The subscription merges epochs to bound
+memory use when updates outpace the reader. Dropping the relation or closing
+the database ends the loop. Aborting `signal` throws the supplied reason.
 
 ## Connections
 
@@ -187,13 +186,12 @@ Parameters and `insert()` take the same values, and also text in the form that
 SQL reads. `undefined` counts as NULL in a parameter, and in `insert()` as a
 column that was left out.
 
-`JSON.stringify` cannot write a `bigint`, and `count(*)` is one. Cast it, as in
-`count(*)::int`, or ask for numbers with `values: { int8: "number" }`. In
-`jsonb`, too, whole numbers that a `number` cannot hold exactly come as
-`bigint`.
+`count(*)` returns a `bigint`. Convert it to a decimal string to preserve its
+full precision in JSON. For counts in range, cast with `count(*)::int` or
+request numbers with `values: { int8: "number" }`. `jsonb` returns large
+integers outside the exact `number` range as `bigint` too.
 
-A `Decimal` cannot be used with `+` and `<`. It has methods for that, which give
-the same results as SQL:
+Use the arithmetic and comparison methods on `Decimal` for SQL semantics.
 
 ```ts
 import { Decimal } from "risingwave";
@@ -245,8 +243,8 @@ await db.close();
 ```
 
 - Give the same functions each time you open the directory, because views use them.
-- A function has to give the same result for the same arguments, and cannot be
-  asynchronous. One that never returns stops the whole process.
+- Use synchronous functions that give the same result for the same arguments.
+  Keep them bounded because they run on the main thread.
 - An aggregate with `retract(state, …)` can take rows back. Without it, a group
   that loses a row is computed again.
 
@@ -273,5 +271,5 @@ await db.close();
 42P01 table or source not found: nowhere
 ```
 
-A connector that fails does not stop a statement. It is tried again, and
-`db.problems` and `onProblem` tell what happened.
+The database retries connector errors in the background while statements
+continue. Check `db.problems` or `onProblem` for diagnostics.

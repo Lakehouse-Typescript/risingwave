@@ -46,10 +46,10 @@ The database stays open when the server closes.
 
 ## Who may connect
 
-As long as no user has a password, everybody who reaches the port is let in.
-That is why the server then listens only on addresses of this machine, and
-refuses to start on others. As soon as a user has a password, all users need
-theirs, and a user without one cannot connect.
+With an empty password configuration, everyone who can reach the port can
+connect. In this mode the server requires a local bind address. Setting the
+first password enables mandatory password authentication for every user.
+Give each connecting user a password before enabling external access.
 
 ```sql
 ALTER USER root WITH PASSWORD 'choose a long one';
@@ -59,8 +59,8 @@ CREATE MATERIALIZED VIEW pages AS SELECT page, count(*) AS n FROM visits GROUP B
 GRANT SELECT ON MATERIALIZED VIEW pages TO app;
 ```
 
-Passwords are checked with SCRAM-SHA-256 and only a hash of them is stored.
-They do not hide what is sent, so use TLS when the network is not yours:
+The server verifies passwords with SCRAM-SHA-256 and stores only hashes.
+Use TLS to encrypt queries and results on untrusted networks.
 
 ```ts check
 import { readFile } from "node:fs/promises";
@@ -92,5 +92,5 @@ itself keeps others out.
   written.
 - `\d`, `\d a_table`, `\dt`, `\dv`, `\dm`, `\di`, `\dn`, `\du`, `\l`, `\sv` and
   `\timing` of psql work. For functions, use `SHOW FUNCTIONS`.
-- `BEGIN` and `COMMIT` are accepted, but only `BEGIN READ ONLY` has an effect,
-  as in RisingWave: statements are not grouped into transactions.
+- Statements execute independently. The server accepts `BEGIN` and `COMMIT`
+  for compatibility. `BEGIN READ ONLY` enables read-only mode.

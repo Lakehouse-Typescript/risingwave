@@ -40,6 +40,8 @@
 		"LICENSE",
 		"NOTICE"
 	],
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
@@ -84,7 +86,7 @@
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.10",
 		"@types/node": "^22.20.8",
-		"kafka-platform": "^0.5.0",
+		"kafka-platform": ">=0.5.0",
 		"typescript": "^5.9.3"
 	},
 	"publishConfig": {
