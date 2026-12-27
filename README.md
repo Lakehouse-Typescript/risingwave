@@ -26,9 +26,8 @@ npm install risingwave
 ```
 
 Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
-The view groups purchases by customer as they arrive. The final query
-selects customer `a`, so the count and total include only the purchases
-of 12 and 34.50.
+The view groups purchases by customer as they arrive. Query customer `a`
+before and after a new purchase to see the count and total change.
 
 ```ts
 import { RisingWave } from "risingwave";
@@ -44,8 +43,13 @@ try {
 	`);
 	await db.query("INSERT INTO purchases VALUES ('a', 12), ('b', 20), ('a', 34.50)");
 
-	const { rows } = await db.query("SELECT * FROM totals WHERE customer = $1", ["a"]);
-	for (const { customer, orders, total } of rows) console.log(`${customer}: ${orders} orders, ${total}`);
+	async function showTotal(id: string) {
+		const { rows } = await db.query("SELECT * FROM totals WHERE customer = $1", [id]);
+		for (const { customer, orders, total } of rows) console.log(`${customer}: ${orders} orders, ${total}`);
+	}
+	await showTotal("a");
+	await db.query("INSERT INTO purchases VALUES ('a', 1.25)");
+	await showTotal("a");
 } finally {
 	await db.close();
 }
@@ -53,6 +57,7 @@ try {
 
 ```text
 a: 2 orders, 46.50
+a: 3 orders, 47.75
 ```
 
 `RisingWave.open({ dataDir: "./data" })` keeps everything on disk and goes on

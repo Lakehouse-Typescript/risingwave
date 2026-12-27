@@ -588,7 +588,7 @@ function compile(writer: AvroSchema, reader: AvroSchema, type: DataType): Read {
 					if (meant.logical !== "duration" || writer.kind !== "fixed" || writer.size !== 12) throw wrong();
 					return (r) => new Interval(r.uint32(), r.uint32(), BigInt(r.uint32()) * 1000n);
 				case "varchar":
-					return meant.logical === "uuid" ? (r) => uuidText(read(r)) : (r) => new TextDecoder("utf-8", { fatal: true }).decode(read(r));
+					return meant.logical === "uuid" ? (r) => uuidText(read(r)) : (r) => r.text(writer.kind === "fixed" ? writer.size : r.small());
 				case "bytea":
 					return read;
 				default:

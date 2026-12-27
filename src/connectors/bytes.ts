@@ -1,4 +1,4 @@
-const strict = new TextDecoder("utf-8", { fatal: true });
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Reads the binary forms of Avro and Protobuf. Throws at the end of the input. */
 export class ByteReader {

@@ -7,7 +7,22 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { RisingWave, SinkConnector, SinkMessage, SourceConnector, SourceMessage } from "../src/index.ts";
+import { compileRecord, type AvroRecord } from "../src/connectors/avro.ts";
+import { ByteReader } from "../src/connectors/bytes.ts";
+import { DataType } from "../src/types/data-type.ts";
 import { openDb, rowsOf, tempDir, until } from "./helpers.ts";
+
+test("Avro bytes and strings preserve leading U+FEFF when read as varchar", () => {
+	const value = "\uFEFFx\uFFFD";
+	const data = Buffer.from(value);
+	const row = Buffer.concat([Buffer.of(data.length * 2), data]);
+	for (const kind of ["bytes", "string"] as const) {
+		const schema: AvroRecord = { kind: "record", name: "R", fields: [{ name: "s", aliases: [], schema: { kind } }] };
+		const read = compileRecord(schema, schema, [{ name: "s", type: DataType.varchar }]);
+		assert.deepEqual(read(new ByteReader(row)), [value]);
+		assert.throws(() => read(new ByteReader(Buffer.of(2, 0xff))));
+	}
+});
 
 /** Messages that other libraries have written. See formats.py. */
 const fixtures = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/formats.json"), "utf8")) as {
