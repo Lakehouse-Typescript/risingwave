@@ -251,6 +251,15 @@ npm run check
 The tests need no other software. [Compatibility](docs/compatibility.md#run-the-tests-yourself)
 tells how to run the tests of RisingWave.
 
+### Check crash recovery
+
+The crash fixture stops a running process and reopens the store. It compares
+the recovered data with the writes the client had already seen confirmed.
+
+```sh
+node --experimental-strip-types --test test/crash.test.ts
+```
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
