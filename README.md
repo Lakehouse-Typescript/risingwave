@@ -236,10 +236,10 @@ try {
 
 ## Narrow caught errors
 
-Import `isRisingWaveError` from `risingwave/errors` to narrow a caught value.
-`isRisingWaveError(error, '42P01')` checks the class and the exact
-`code`. Pass several values to handle a group, or just the error to
-match the whole class. The root entry also exports the guard and `SqlState`.
+Import `isRisingWaveError` from `risingwave` or `risingwave/errors` to narrow
+a caught value. `isRisingWaveError(error, '42P01')` checks the class and the
+exact `code`. Pass several values to handle a group, or just the error to
+match the whole class. The root entry also exports `SqlState`.
 
 ## Development
 

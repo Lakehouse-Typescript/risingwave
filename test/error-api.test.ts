@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RisingWaveError, isRisingWaveError } from "../src/errors.ts";
+import { isRisingWaveError as fromRoot } from "../src/index.ts";
 
 test("RisingWaveError matches by class and code", () => {
+	assert.equal(fromRoot, isRisingWaveError);
 	const error: unknown = new RisingWaveError("42P01", "Unknown table");
 	assert.equal(isRisingWaveError(error, "22000"), false);
 	assert.equal(isRisingWaveError(error, "22000", "42P01"), true);
