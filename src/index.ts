@@ -15,7 +15,7 @@ export type {
 export type { Problem } from "./engine/cluster.ts";
 export type { AggregateBody, FunctionBody } from "./engine/functions.ts";
 export type { Notice } from "./engine/session.ts";
-export { RisingWaveError, type RisingWaveErrorOptions, SqlState, type SqlStateCode } from "./errors.ts";
+export { isRisingWaveError, RisingWaveError, type RisingWaveErrorOptions, SqlState, type SqlStateCode } from "./errors.ts";
 export {
 	type AnyRow,
 	type ArrayOptions,

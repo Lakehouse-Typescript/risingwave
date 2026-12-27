@@ -151,3 +151,14 @@ export function callback<T>(f: ((value: T) => void) | undefined, value: T): void
 
 /** @internal */
 export const closed = (what = "database"): RisingWaveError => new RisingWaveError(SqlState.Closed, `the ${what} is closed`);
+
+/** Match RisingWaveError and optionally narrow its SQLSTATE. */
+export function isRisingWaveError<Code extends RisingWaveError["code"]>(
+	error: unknown,
+	code: Code,
+	...others: Code[]
+): error is RisingWaveError & { readonly code: Code };
+export function isRisingWaveError(error: unknown, ...codes: RisingWaveError["code"][]): error is RisingWaveError;
+export function isRisingWaveError(error: unknown, ...codes: RisingWaveError["code"][]): error is RisingWaveError {
+	return error instanceof RisingWaveError && (codes.length === 0 || codes.includes(error.code));
+}
