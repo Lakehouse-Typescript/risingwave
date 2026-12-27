@@ -9,6 +9,7 @@ import { Database } from "../src/engine/database.ts";
 import { RisingWave, SqlState } from "../src/index.ts";
 import { Aggregate } from "../src/stream/aggregate.ts";
 import { StreamBuilder } from "../src/stream/build.ts";
+import { OverWindowOnClose } from "../src/stream/over.ts";
 import type { StateLog } from "../src/stream/state.ts";
 import { openDb, rowsOf, tempDir, until } from "./helpers.ts";
 
@@ -130,6 +131,67 @@ test("closed windows leave their results but no DISTINCT counters in the checkpo
 	assert.deepEqual(await reopen(), [3, 1]);
 	assert.deepEqual(await reopen(), [1, 1]);
 	assert.deepEqual(await rowsOf(db, "SELECT g, n::int, s::int FROM counts"), ["[1,1,null]", "[1,2,5]", "[2,1,null]"]);
+});
+
+test("a watermark closes an idle session and releases its rows across restarts", async (t) => {
+	const dataDir = await tempDir(t);
+	const previous = StreamBuilder.onStream;
+	t.after(() => {
+		StreamBuilder.onStream = previous;
+	});
+	let reads: () => number;
+	StreamBuilder.onStream = ({ op }) => {
+		if (!(op instanceof OverWindowOnClose)) return;
+		const restore = t.mock.method(op.states[0]!, "restore");
+		reads = () => restore.mock.callCount();
+	};
+	let db = await RisingWave.open({ dataDir });
+	t.after(() => db.close());
+	const reopen = async () => {
+		await db.close();
+		db = await RisingWave.open({ dataDir });
+		assert.deepEqual(db.problems, []);
+		return reads();
+	};
+	const results = () => rowsOf(db, "SELECT id, n::int FROM sessions WHERE g = 1");
+	await db.exec(`
+		CREATE TABLE e (id int, g int, ts timestamp, WATERMARK FOR ts AS ts - interval '2 seconds') APPEND ONLY;
+		CREATE MATERIALIZED VIEW sessions AS
+			SELECT id, g, count(*) OVER (PARTITION BY g ORDER BY ts SESSION WITH GAP interval '5 seconds') AS n
+			FROM e EMIT ON WINDOW CLOSE;
+		INSERT INTO e VALUES (1,1,'2024-01-01 00:00:00'), (2,2,'2024-01-01 00:00:07');
+	`);
+	// A row exactly at the watermark can still extend the session.
+	assert.deepEqual(await results(), []);
+	assert.equal(await reopen(), 1);
+	await db.exec(`INSERT INTO e VALUES (3,1,'2024-01-01 00:00:05'), (4,2,'2024-01-01 00:00:12')`);
+	assert.deepEqual(await results(), []);
+	await db.exec(`INSERT INTO e VALUES (5,2,'2024-01-01 00:00:13')`);
+	assert.deepEqual(await results(), ["[1,2]", "[3,2]"]);
+	// Only the row at 07 in the other partition still needs window state.
+	assert.equal(await reopen(), 1);
+	await db.exec(`INSERT INTO e VALUES (6,1,'2024-01-01 00:00:20'), (7,2,'2024-01-01 00:00:28')`);
+	assert.deepEqual(await results(), ["[1,2]", "[3,2]", "[6,1]"]);
+	assert.equal(await reopen(), 0);
+});
+
+test("closing sessions keeps the history needed for lag", async (t) => {
+	const dataDir = await tempDir(t);
+	const first = await openDb(t, { dataDir });
+	await first.exec(`
+		CREATE TABLE e (g int, ts int, WATERMARK FOR ts AS ts) APPEND ONLY;
+		CREATE MATERIALIZED VIEW sessions AS
+			SELECT ts, lag(ts) OVER (PARTITION BY g ORDER BY ts) AS prev,
+				count(*) OVER (PARTITION BY g ORDER BY ts SESSION WITH GAP 5) AS n
+			FROM e EMIT ON WINDOW CLOSE;
+		INSERT INTO e VALUES (1,0), (1,2), (2,8);
+	`);
+	await first.close();
+	const db = await openDb(t, { dataDir });
+	// The final gap extends past the largest possible watermark.
+	await db.exec("INSERT INTO e VALUES (1,10), (1,2147483646), (2,2147483647)");
+	assert.deepEqual(db.problems, []);
+	assert.deepEqual(await rowsOf(db, "SELECT ts, prev, n::int FROM sessions"), ["[0,null,2]", "[10,2,1]", "[2,0,2]", "[8,null,1]"]);
 });
 
 test("what a statement has confirmed survives a crash", async (t) => {

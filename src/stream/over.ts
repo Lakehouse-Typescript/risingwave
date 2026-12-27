@@ -372,14 +372,15 @@ export class OverWindowOnClose extends Operator {
 			const { rows } = p;
 			const ready = Math.min(...this.reaches.map((r) => r.ready(rows, this.mark)));
 			if (ready <= p.done) continue;
+			const drop = Math.min(ready, ...this.reaches.map((r) => r.first(rows, ready)));
 			for (const [i, result] of this.results(p, ready).entries()) {
 				const row = rows[p.done + i]!;
 				out.push(row.concat(result));
-				state!.put(widen(row, [true]));
+				if (p.done + i >= drop) state!.put(widen(row, [true]));
 			}
 			p.done = ready;
 			if (ready === rows.length) this.waiting.delete(p);
-			const drop = Math.min(ready, ...this.reaches.map((r) => r.first(rows, Math.min(ready, rows.length - 1))));
+			if (drop === rows.length) this.partitions.delete(this.partitionKey(rows[0]!));
 			if (drop > 0) {
 				for (const row of rows.splice(0, drop)) state!.delete(row);
 				p.done -= drop;

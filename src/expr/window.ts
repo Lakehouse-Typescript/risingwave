@@ -1,4 +1,4 @@
-import { internalError } from "../errors.ts";
+import { internalError, RisingWaveError, SqlState } from "../errors.ts";
 import { DataType } from "../types/data-type.ts";
 import { compareNullable, opsOf, type Row, type SortKey, type Value } from "../types/value.ts";
 import type { Accumulator } from "./aggregates.ts";
@@ -34,6 +34,24 @@ function rowsBound(b: Bound, last: boolean): (i: number, n: number) => number {
 	}
 }
 
+/** True if the next event or watermark is strictly beyond the session gap. */
+function pastGap(type: DataType, gap: Value, desc: boolean, zone: string): (last: Value, next: Value) => boolean {
+	const until = shifter(type, gap, desc ? "subtract" : "add", zone);
+	const { compare } = opsOf(type);
+	return (last, next) => {
+		if (last === null || next === null) return last !== next;
+		let edge: Value;
+		try {
+			edge = until(last);
+		} catch (error) {
+			// A gap extending beyond the numeric type's range cannot be crossed.
+			if (type.isNumeric() && error instanceof RisingWaveError && error.code === SqlState.NumericValueOutOfRange) return false;
+			throw error;
+		}
+		return desc ? compare(next, edge) < 0 : compare(next, edge) > 0;
+	};
+}
+
 function framesOf(call: WindowCall, orderBy: readonly SortKey[], types: readonly DataType[], zone: string): Frames {
 	const { frame } = call;
 	if (frame.units === "rows") {
@@ -48,7 +66,7 @@ function framesOf(call: WindowCall, orderBy: readonly SortKey[], types: readonly
 	const nulls = key.nullsFirst ? -1 : 1;
 	const compare = (a: Value, b: Value): number => (a === null ? (b === null ? 0 : nulls) : b === null ? -nulls : sign * ops.compare(a, b));
 	if (frame.units === "session") {
-		const until = shifter(type, frame.gap!, key.desc ? "subtract" : "add", zone);
+		const separate = pastGap(type, frame.gap!, key.desc, zone);
 		return (rows) => {
 			const starts = new Int32Array(rows.length);
 			const ends = new Int32Array(rows.length);
@@ -57,7 +75,7 @@ function framesOf(call: WindowCall, orderBy: readonly SortKey[], types: readonly
 				while (to < rows.length) {
 					const before = rows[to - 1]![key.column]!;
 					const here = rows[to]![key.column]!;
-					if (before === null || here === null ? before !== here : compare(here, until(before)) > 0) break;
+					if (separate(before, here)) break;
 					to++;
 				}
 				starts.fill(from, from, to);
@@ -271,8 +289,8 @@ export function runningWindow(call: WindowCall, orderBy: readonly SortKey[], typ
 export interface Reach {
 	/** How many of the rows have a final result, when all rows whose order value is below `closed` are there. */
 	ready(rows: readonly Row[], closed: Value): number;
-	/** The first row that the result of a row, or of one behind it, depends on. */
-	first(rows: readonly Row[], i: number): number;
+	/** First row to keep for the next result, which may be beyond the buffered rows. */
+	first(rows: readonly Row[], next: number): number;
 }
 
 export function windowReach(call: WindowCall, orderBy: readonly SortKey[], types: readonly DataType[], zone: string): Reach {
@@ -282,12 +300,24 @@ export function windowReach(call: WindowCall, orderBy: readonly SortKey[], types
 		return { ready: (rows) => rows.length - after, first: (_, i) => Math.max(0, i - before) };
 	}
 	const frames = framesOf(call, orderBy, types, zone);
-	const first = (rows: readonly Row[], i: number) => frames(rows).start(i);
-	// The last session may still grow.
-	if (frame.units === "session") return { first, ready: (rows) => (rows.length === 0 ? 0 : first(rows, rows.length - 1)) };
+	const { column } = orderBy[0]!;
+	if (frame.units === "session") {
+		const separate = pastGap(types[column]!, frame.gap!, false, zone);
+		return {
+			first: (rows, next) => (next === rows.length ? next : frames(rows).start(next)),
+			ready: (rows, closed) => {
+				const last = rows.at(-1);
+				if (last === undefined) return 0;
+				// An event exactly at the watermark can still join a session at its gap boundary.
+				if (closed !== null && separate(last[column]!, closed)) return rows.length;
+				return frames(rows).start(rows.length - 1);
+			},
+		};
+	}
+	// Without a next order value, keep the last RANGE frame.
+	const first = (rows: readonly Row[], next: number) => frames(rows).start(Math.min(next, rows.length - 1));
 	const { end } = frame;
 	if (end.kind !== "following") return { first, ready: (rows) => (end.kind === "unboundedFollowing" ? 0 : rows.length) };
-	const { column } = orderBy[0]!;
 	const { compare } = opsOf(types[column]!);
 	const until = shifter(types[column]!, end.offset, "add", zone);
 	return {
