@@ -2,7 +2,7 @@
 
 Maintain SQL aggregates as rows arrive in Node.js. Run this independent implementation of RisingWave 3.1 SQL in memory, persist views on disk, or connect PostgreSQL clients to its server.
 
-Node.js 22.15+ · [`risingwave` on npm](https://www.npmjs.com/package/risingwave) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Streaming examples and deployment](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 22.15+ · [`risingwave` on npm](https://www.npmjs.com/package/risingwave) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Streaming examples and deployment](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
