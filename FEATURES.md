@@ -17,4 +17,4 @@
 - Read and write Kafka records using JSON, Avro, Protobuf or CSV.
 - Embed the database in Node.js or expose it through the PostgreSQL protocol.
 
-[Run it as a server](README.md#run-it-as-a-server) · [Read a stream](README.md#read-a-stream) · [Rebuild after an interruption](README.md#rebuild-after-an-interruption) · [Connector guide](docs/connectors.md)
+[Run it as a server](docs/usage.md#run-it-as-a-server) · [Read a stream](docs/usage.md#read-a-stream) · [Rebuild after an interruption](docs/usage.md#rebuild-after-an-interruption) · [Connector guide](docs/connectors.md)
