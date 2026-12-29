@@ -232,6 +232,33 @@ test("files are read as they come", async (t) => {
 	await again.close();
 });
 
+test("gzip resumes at a decompressed offset past the compressed file size", async (t) => {
+	const files = await tempDir(t);
+	const dataDir = await tempDir(t);
+	const lines = Array.from({ length: 3000 }, (_, id) => `{"id":${id},"price":24}\n`);
+	const bytes = gzipSync(lines.join(""));
+	assert.ok(bytes.length < lines.slice(0, 1024).join("").length);
+	await writeFile(join(files, "orders.json.gz"), bytes);
+	const open = () => openDb(t, { files, dataDir, epochMs: 10 });
+	const first = await open();
+	await first.exec(
+		`CREATE TABLE orders (id int, price int) WITH (connector = 'posix_fs', posix_fs.root = '.', source_rate_limit = 128) FORMAT PLAIN ENCODE JSON`,
+	);
+	await until("the first page", async () => (await count(first, "orders")) === 1024);
+	await first.exec("ALTER TABLE orders SET source_rate_limit = default");
+	await first.close();
+	const second = await open();
+	await until("all pages", async () => (await count(second, "orders")) === lines.length);
+	const totals = "SELECT count(*), count(DISTINCT id) AS ids, sum(price) AS total FROM orders";
+	assert.deepEqual(await rowsOf(second, totals), ['["3000","3000","72000"]']);
+	await second.close();
+	await appendFile(join(files, "orders.json.gz"), gzipSync('{"id":3000,"price":12}\n'));
+	const third = await open();
+	await until("the appended gzip member", async () => (await count(third, "orders")) === 3001);
+	assert.deepEqual(await rowsOf(third, totals), ['["3001","3001","72012"]']);
+	assert.deepEqual(third.problems, []);
+});
+
 test("a line of a file is read when it is complete", async (t) => {
 	const dir = await tempDir(t);
 	const db = await openDb(t, { files: dir, epochMs: 10 });

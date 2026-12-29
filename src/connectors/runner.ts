@@ -2,11 +2,12 @@ import { setImmediate, setTimeout } from "node:timers/promises";
 import type { SinkObject, SourceObject } from "../catalog/objects.ts";
 import type { Cluster } from "../engine/cluster.ts";
 import type { Definition, Feed } from "../engine/definitions.ts";
+import type { Job } from "../engine/job.ts";
 import { messageOf, notSupported } from "../errors.ts";
 import { Chunk, DELETE, INSERT, type Op } from "../stream/chunk.ts";
 import { type Key, type Row, rowKey } from "../types/value.ts";
 import type { SinkWriter, SourceBatch } from "./connector.ts";
-import type { Decoder } from "./decode.ts";
+import type { DecodedRow, Decoder, KeyMove } from "./decode.ts";
 import type { Encoder } from "./encode.ts";
 import type { Connectors } from "./registry.ts";
 
@@ -149,7 +150,7 @@ export class Runner {
 				const spec = source.connector!;
 				const config = connectors.config(source);
 				const report = (message: string) => cluster.report(source.name, message);
-				const decoder = await connectors.decoder(source, report);
+				const decoder = await connectors.decoder(source, report, feed.ingest);
 				const connector = connectors.source(spec.connector);
 				// A source that may not be read now is not waited for.
 				if (connector.catchesUp !== true || limit() === 0) current();
@@ -166,7 +167,7 @@ export class Runner {
 					}
 					await decoder.prepare(batch);
 					if (signal.aborted) return;
-					const rows = this.take(feed, decoder, batch, (f) => job.guard(f));
+					const rows = this.take(feed, decoder, batch, job);
 					working();
 					this.taken += rows;
 					if (this.taken >= MAX_ROWS_PER_EPOCH) {
@@ -181,12 +182,29 @@ export class Runner {
 	}
 
 	/** Hands a batch to the job, together with how far it goes. */
-	private take(feed: Feed, decoder: Decoder, batch: SourceBatch, guard: (f: () => void) => void): number {
-		const decoded = decoder.batch(batch);
-		const rows: Row[] = decoded.map((d) => d.row);
-		const ops: Op[] | null = decoded.some((d) => d.deleted) ? decoded.map((d) => (d.deleted ? DELETE : INSERT)) : null;
-		guard(() => {
-			if (rows.length > 0) feed.ingest.receive(new Chunk(rows, ops));
+	private take(feed: Feed, decoder: Decoder, batch: SourceBatch, job: Job): number {
+		let count = 0;
+		job.guard(() => {
+			const { source } = feed;
+			const check = source.kind === "table" && (source.versionColumns.length > 0 || source.conflict === "ignore");
+			const moves: KeyMove[] | undefined = check ? [] : undefined;
+			const decoded = decoder.batch(batch, moves);
+			count = decoded.length;
+			const send = (part: DecodedRow[]) => {
+				if (part.length === 0) return;
+				const rows = part.map((d) => d.row);
+				const ops: Op[] | null = part.some((d) => d.deleted) ? part.map((d) => (d.deleted ? DELETE : INSERT)) : null;
+				feed.ingest.push(new Chunk(rows, ops));
+			};
+			// Earlier messages in this batch may have changed either key. Check
+			// every pair in a move before publishing any of its deletions.
+			let at = 0;
+			for (const { start, end, pairs } of moves ?? []) {
+				send(decoded.slice(at, start));
+				if (pairs.every(([before, after]) => job.materialize!.canMove(before, after))) send(decoded.slice(start, end));
+				at = end;
+			}
+			send(at === 0 ? decoded : decoded.slice(at));
 			if (batch.offset !== undefined) {
 				const split = batch.split ?? "0";
 				feed.offsets.set(split, batch.offset);
@@ -194,7 +212,7 @@ export class Runner {
 			}
 		});
 		this.cluster.touch();
-		return rows.length;
+		return count;
 	}
 
 	/** Rows per second. Null without a limit, and 0 while nothing may pass. */

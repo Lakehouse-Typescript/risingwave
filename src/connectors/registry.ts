@@ -4,6 +4,7 @@ import { bindError, invalidParam, notSupported, RisingWaveError, refused, SqlSta
 import { hasVariant } from "../plan/keys.ts";
 import type { BindSession } from "../plan/session.ts";
 import type { CreateTable, SqlOption } from "../sql/ast.ts";
+import type { Ingest } from "../stream/ingest.ts";
 import { DataType } from "../types/data-type.ts";
 import { kindOfConnection, withConnection } from "./connections.ts";
 import type { ConnectorConfig, SinkConfig, SinkConnector, SourceConnector } from "./connector.ts";
@@ -272,8 +273,8 @@ export class Connectors {
 	}
 
 	/** What reads the messages of a source. */
-	decoder(o: SourceObject | TableObject, onError: (message: string) => void): Promise<Decoder> {
-		return Decoder.open({ ...o, spec: o.connector!, onError }, this.config(o), this.files);
+	decoder(o: SourceObject | TableObject, onError: (message: string) => void, ingest?: Ingest): Promise<Decoder> {
+		return Decoder.open({ ...o, spec: o.connector!, onError, ingest }, this.config(o), this.files);
 	}
 
 	/** What writes the messages of a sink, which reads from the named relation. */

@@ -237,6 +237,16 @@ export class Materialize extends Operator {
 		}
 	}
 
+	/** Check both keys against the state just before a connector moves a row. */
+	canMove(before: Row, after: Row): boolean {
+		const destination = this.tree.get(after);
+		if (destination !== undefined && !this.expired(destination)) {
+			if (this.conflict?.mode === "ignore" || this.older?.(after, destination)) return false;
+		}
+		const source = this.tree.get(before);
+		return source === undefined || this.expired(source) || !this.older?.(after, source);
+	}
+
 	/** Changes that come from outside, where a key can be there already. */
 	private resolve(chunk: Chunk, { mode }: ConflictOptions): void {
 		const { tree, out, ttl } = this;

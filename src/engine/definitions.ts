@@ -15,7 +15,7 @@ import { bindError, RisingWaveError, SqlState } from "../errors.ts";
 import type { Aggregate } from "../expr/aggregates.ts";
 import { Context } from "../expr/cast.ts";
 import { compile } from "../expr/compile.ts";
-import { type BoundExpr, type Evaluator, input, inputs } from "../expr/expr.ts";
+import { type BoundExpr, type Evaluator, input, inputs, inputsOf } from "../expr/expr.ts";
 import type { ScalarFunction } from "../expr/registry.ts";
 import type { TableFunction } from "../expr/table-functions.ts";
 import { hasAgg, hasSet, hasSubquery, hasWindow } from "../plan/binder.ts";
@@ -335,6 +335,7 @@ export class Definitions {
 		o: {
 			readonly appendOnly?: boolean;
 			readonly columns: readonly ColumnInfo[];
+			readonly primaryKey: readonly number[];
 			readonly rowId: number | null;
 			readonly watermarks: readonly Watermark[];
 		},
@@ -343,12 +344,20 @@ export class Definitions {
 		const ctx = this.cluster.streamContext(session.timeZone, label);
 		const { columns } = o;
 		const plain = columns.map((c) => (c.generatedSql === undefined ? c : { ...c, name: `\0${c.name}` }));
-		const generated: { column: number; value: Evaluator }[] = [];
+		const generated: { column: number; value: Evaluator; keyValue?: Evaluator }[] = [];
+		const keyInputs = new Set(o.primaryKey);
 		for (const [column, c] of columns.entries()) {
 			if (c.generatedSql === undefined) continue;
-			generated.push({ column, value: compile(columnExpr(session, c.generatedSql, c.type, plain, "generated column"), ctx) });
+			const expr = columnExpr(session, c.generatedSql, c.type, plain, "generated column");
+			const value = compile(expr, ctx);
+			if (keyInputs.has(column)) {
+				inputsOf(expr, keyInputs);
+				// A failed key expression must never identify a row whose key is NULL.
+				generated.push({ column, value, keyValue: compile(expr, { ...ctx, lenient: false }) });
+			} else generated.push({ column, value });
 		}
 		const ingest = new Ingest({
+			keyInputs,
 			rowId: o.rowId,
 			nextId: this.cluster.nextRowId,
 			generated,

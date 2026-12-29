@@ -77,8 +77,23 @@ The source reads each message with its writer schema. It reports and skips
 messages with unknown schema IDs. During a registry outage, the source waits
 for the registry to recover.
 
-The source converts incompatible field values to NULL and skips unreadable
-messages. Check `db.problems` for both kinds of diagnostic.
+For a primary key change, send every key field in the new row and the previous
+key in Debezium `before`, Maxwell `old` or Canal `old`. Use an explicit `null`
+for a nullable key. The JSON reader fills omitted fields
+of the previous row from the new one. For a Canal update, pair each entry in
+`data` with an object at the same position in `old`. The reader checks the
+whole update before moving keys, so two rows can exchange keys in one message.
+
+A Debezium JSON tombstone uses the fields in the message key. Supply each
+source field used by a generated primary key so the reader can compute it.
+For example, when `k AS id + 1` is the primary key, `{"id":1}` deletes the
+row with `k = 2`. An explicit `{"id":null}` selects the NULL key. The reader
+keeps existing rows intact when a required key field is missing, a field
+has the wrong type or the key expression raises an error.
+
+The source converts incompatible field values to NULL. A replacement that
+fails a `NOT NULL` check leaves the previous row in place. Check `db.problems`
+for these diagnostics and for skipped messages, including malformed UTF-8.
 
 ## Files
 
@@ -98,8 +113,11 @@ FORMAT PLAIN ENCODE JSON (force_append_only = 'true');
 The sink writes a file for each epoch with changes. While it is written, its name
 ends in `.tmp`.
 
-The source accepts `.gz` files. Every `refresh.interval.sec` seconds, it checks
-for new files and appended lines. Publish a new file to capture in-place edits.
+The source accepts `.gz` files. On restart, the reader decompresses the saved
+prefix and continues with the next record. At the end of a gzip file it saves
+both the compressed size and the decompressed position. Every
+`refresh.interval.sec` seconds, it checks for new files, appended lines and
+appended gzip members. Publish a new file to capture in-place edits.
 
 A newline marks a complete record. For an unterminated final line, the source
 waits for ten seconds of file inactivity before reading it. If more bytes arrive

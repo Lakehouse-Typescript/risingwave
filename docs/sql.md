@@ -32,7 +32,10 @@ id  cents
 A second row with the same primary key takes the place of the first.
 `ON CONFLICT DO NOTHING` keeps the first, `ON CONFLICT DO UPDATE IF NOT NULL`
 applies non-NULL column values, and `WITH VERSION COLUMN (…)` keeps the
-row with the highest version.
+row with the highest version. When a connector moves a primary key, the
+incoming version must match or exceed the versions at both keys. With
+`DO NOTHING`, a move requires an available destination. Each Canal update
+applies these checks to all its rows together.
 
 `APPEND ONLY` tables accept inserts exclusively. Views on them use less
 memory.

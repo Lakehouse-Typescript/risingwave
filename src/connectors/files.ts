@@ -111,7 +111,7 @@ async function atLineStart(path: string, at: number): Promise<boolean> {
 export function filesSource(access: FileAccess): SourceConnector {
 	const name = "posix_fs";
 	/** Reads what is new. Returns true when a file has a line that may still be written to. */
-	async function* once(config: ReadConfig, offsets: Map<string, number>, settledMs: number): AsyncGenerator<SourceBatch, boolean> {
+	async function* once(config: ReadConfig, offsets: Map<string, string>, settledMs: number): AsyncGenerator<SourceBatch, boolean> {
 		const root = await access.resolve(name, required(config.options, "posix_fs.root"));
 		const pattern = matcher(config.options.match_pattern ?? "**");
 		const entries = await readdir(root, { recursive: true, withFileTypes: true });
@@ -124,10 +124,18 @@ export function filesSource(access: FileAccess): SourceConnector {
 		for (const path of files) {
 			const file = relative(root, path).split(sep).join("/");
 			await access.resolve(name, path);
-			const { size } = await stat(path);
-			// A file that is compressed counts as read once its offset is there.
-			if ((offsets.get(file) ?? -1) >= size) continue;
-			if (yield* records(config, path, file, offsets, settledMs)) unfinished = true;
+			const saved = offsets.get(file);
+			let from = Number(saved ?? 0);
+			if (path.endsWith(".gz")) {
+				// Only an EOF marker has a compressed size to compare with the file.
+				// A numeric offset is a decompressed prefix, including on older checkpoints.
+				if (saved?.startsWith("gzip:")) {
+					const [, compressed, decompressed] = saved.split(":");
+					if (Number(compressed) >= (await stat(path)).size) continue;
+					from = Number(decompressed);
+				}
+			} else if (from >= (await stat(path)).size) continue;
+			if (yield* records(config, path, file, from, offsets, settledMs)) unfinished = true;
 		}
 		return unfinished;
 	}
@@ -135,14 +143,14 @@ export function filesSource(access: FileAccess): SourceConnector {
 		config: ReadConfig,
 		path: string,
 		file: string,
-		offsets: Map<string, number>,
+		from: number,
+		offsets: Map<string, string>,
 		settledMs: number,
 	): AsyncGenerator<SourceBatch, boolean> {
 		const { signal } = config;
 		const zipped = path.endsWith(".gz");
 		const csv = config.encode === "csv";
 		const header = csv && csvOptions(config.encodeOptions).header;
-		const from = offsets.get(file) ?? 0;
 		const at = from > 0 && !zipped && (await atLineStart(path, from)) ? from : 0;
 		const splitter = new RecordSplitter(csv, at);
 		const raw = createReadStream(path, { signal, start: at });
@@ -172,8 +180,8 @@ export function filesSource(access: FileAccess): SourceConnector {
 			}
 			messages.push({ value: record, offset: String(splitter.end) });
 		};
-		const batch = (offset: number): SourceBatch => {
-			const out = { split: file, file, offset: String(offset), messages, header: named };
+		const batch = (offset: string): SourceBatch => {
+			const out = { split: file, file, offset, messages, header: named };
 			messages = [];
 			named = false;
 			offsets.set(file, offset);
@@ -182,19 +190,18 @@ export function filesSource(access: FileAccess): SourceConnector {
 		for await (const bytes of stream) {
 			for (const record of splitter.push(bytes as Buffer)) {
 				take(record);
-				if (messages.length >= MAX_BATCH) yield batch(splitter.end);
+				if (messages.length >= MAX_BATCH) yield batch(String(splitter.end));
 			}
 		}
-		const { size, mtimeMs } = await stat(path);
-		const unfinished = splitter.pending > 0 && !zipped && Math.abs(Date.now() - mtimeMs) < settledMs;
+		const unfinished = splitter.pending > 0 && !zipped && Math.abs(Date.now() - (await stat(path)).mtimeMs) < settledMs;
 		if (!unfinished && splitter.open) {
 			// The rest of the file is one field, which is of no use to anybody.
 			for (const _ of splitter.finish()) config.report(`${file}: left out the line at byte ${splitter.start}, where a quote is not closed`);
 		} else if (!unfinished) for (const record of splitter.finish()) take(record);
-		yield batch(zipped ? Math.max(size, splitter.end) : splitter.end);
+		yield batch(zipped ? `gzip:${raw.bytesRead}:${splitter.end}` : String(splitter.end));
 		return unfinished;
 	}
-	const start = (config: ReadConfig) => new Map([...config.offsets].map(([k, v]) => [k, Number(v)]));
+	const start = (config: ReadConfig) => new Map(config.offsets);
 	return {
 		formats: { plain: ["csv", "json"] },
 		includes: ["file", "offset", "payload"],

@@ -281,6 +281,273 @@ test("change events of Debezium, Maxwell and Canal", async (t) => {
 	assert.deepEqual(db.problems, []);
 });
 
+for (const format of ["MAXWELL", "CANAL", "DEBEZIUM"]) {
+	test(`${format} moves a composite key once and keeps the old row on a rejected move across restarts`, async (t) => {
+		const q = queue();
+		const dataDir = await tempDir(t);
+		const open = () => openDb(t, { dataDir, epochMs: 10, sources: { queue: q } });
+		const db = await open();
+		await db.exec(`CREATE TABLE orders (tenant varchar, id int, amount int NOT NULL, PRIMARY KEY (tenant, id))
+			WITH (connector = 'queue') FORMAT ${format} ENCODE JSON;
+			CREATE MATERIALIZED VIEW totals AS SELECT tenant, count(*) AS n, sum(amount) AS total FROM orders GROUP BY tenant`);
+		const send = (tenant: string, id: number, amount: number | null, from?: number) => {
+			const data = { tenant, id, amount };
+			const old = from === undefined ? undefined : { id: from };
+			if (format === "MAXWELL") q.put({ type: old ? "update" : "insert", data, old });
+			else if (format === "CANAL") q.put({ isDdl: false, type: old ? "UPDATE" : "INSERT", data: [data], old: old && [old] });
+			else q.put({ payload: { op: old ? "u" : "c", after: data, before: old } });
+		};
+		send("a", 1, 24);
+		send("b", 1, 11);
+		send("a", 2, 24, 1);
+		send("a", 3, null, 2);
+		send("b", 1, 15, 1);
+		await settled(db, "SELECT * FROM orders", [
+			["a", 2, 24],
+			["b", 1, 15],
+		]);
+		await settled(db, "SELECT * FROM totals", [
+			["a", "1", "24"],
+			["b", "1", "15"],
+		]);
+		assert.equal(db.problems.length, 1);
+		assert.match(db.problems[0]!.message, /NULL in column "amount"/);
+		await db.close();
+		send("a", 3, 28, 2);
+		const again = await open();
+		await settled(again, "SELECT * FROM orders", [
+			["a", 3, 28],
+			["b", 1, 15],
+		]);
+		await settled(again, "SELECT * FROM totals", [
+			["a", "1", "28"],
+			["b", "1", "15"],
+		]);
+		assert.deepEqual(again.problems, []);
+	});
+}
+
+for (const format of ["DEBEZIUM", "MAXWELL", "CANAL"]) {
+	test(`${format} validates generated key inputs before changing stored rows`, async (t) => {
+		const q = queue();
+		const dataDir = await tempDir(t);
+		const open = () => openDb(t, { dataDir, epochMs: 10, sources: { queue: q } });
+		const first = await open();
+		await first.exec(`CREATE TABLE g (id int, k AS id + 1, note varchar, PRIMARY KEY (k))
+			WITH (connector = 'queue') FORMAT ${format} ENCODE JSON`);
+		const send = (kind: "insert" | "delete", data: object) => {
+			if (format === "DEBEZIUM") q.put(kind === "insert" ? { op: "c", after: data } : { op: "d", before: data });
+			else if (format === "MAXWELL") q.put({ type: kind, data });
+			else q.put({ type: kind.toUpperCase(), isDdl: false, data: [data] });
+		};
+		send("insert", { id: 1 });
+		send("insert", { id: null });
+		send("insert", { id: 5 });
+		const sql = "SELECT id, k FROM g";
+		await settled(first, sql, [
+			[1, 2],
+			[null, null],
+			[5, 6],
+		]);
+		await first.close();
+		if (format === "DEBEZIUM") q.put(null, { id: 1 });
+		else send("delete", { id: 1 });
+		send("delete", { id: "bad" });
+		send("delete", { note: "no key" });
+		send("insert", { id: 6 });
+		const second = await open();
+		const expected = [
+			[null, null],
+			[5, 6],
+			[6, 7],
+		];
+		await settled(second, sql, expected);
+		assert.equal(second.problems.length, 2);
+		assert.match(second.problems[0]!.message, /expected integer/);
+		assert.match(second.problems[1]!.message, /missing key column "id"/);
+		await second.close();
+		const third = await open();
+		await settled(third, sql, expected);
+		assert.deepEqual(third.problems, []);
+	});
+}
+
+test("Debezium JSON distinguishes a NULL tombstone key from an absent or malformed key", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE g (id int PRIMARY KEY, v varchar) WITH (connector = 'queue') FORMAT DEBEZIUM ENCODE JSON");
+	q.put({ op: "c", after: { id: null, v: "keep" } });
+	q.put(null);
+	q.put(null, {});
+	q.put(null, { id: "bad" });
+	q.put({ op: "c", after: { id: 2, v: "ready" } });
+	await settled(db, "SELECT * FROM g", [
+		[null, "keep"],
+		[2, "ready"],
+	]);
+	assert.equal(db.problems.length, 2);
+	q.put(null, { payload: { id: null } });
+	await settled(db, "SELECT * FROM g", [[2, "ready"]]);
+});
+
+test("a failed generated key cast cannot identify the row with a NULL key", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec(
+		"CREATE TABLE g (id varchar, k AS CAST(id AS int), PRIMARY KEY (k)) WITH (connector = 'queue') FORMAT DEBEZIUM ENCODE JSON",
+	);
+	q.put({ op: "c", after: { id: null } });
+	q.put({ op: "c", after: { id: "1" } });
+	q.put(null, { id: "bad" });
+	q.put({ op: "d", before: { id: "bad" } });
+	q.put({ op: "u", before: { id: "bad" }, after: { id: "3" } });
+	q.put({ op: "u", before: { id: "1" }, after: { id: "bad" } });
+	q.put({ op: "c", after: { id: "2" } });
+	await settled(db, "SELECT * FROM g", [
+		[null, null],
+		["1", 1],
+		["2", 2],
+	]);
+	assert.equal(
+		db.problems.reduce((n, p) => n + p.count, 0),
+		4,
+	);
+	q.put(null, { id: null });
+	await settled(db, "SELECT * FROM g", [
+		["1", 1],
+		["2", 2],
+	]);
+});
+
+test("a generated composite key uses all its inputs and permits a sparse old row", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec(`CREATE TABLE g (tenant varchar, id int, shard int, k AS (id + shard), amount int, PRIMARY KEY (tenant, k))
+		WITH (connector = 'queue') FORMAT DEBEZIUM ENCODE JSON`);
+	q.put({ op: "c", after: { tenant: "a", id: null, shard: 2, amount: 9 } });
+	q.put({ op: "c", after: { tenant: "a", id: 1, shard: 2, amount: 11 } });
+	q.put({ op: "u", before: { id: 1 }, after: { tenant: "a", id: 2, shard: 2, amount: 12 } });
+	q.put({ op: "u", before: { id: "bad" }, after: { tenant: "a", id: 3, shard: 2, amount: 15 } });
+	q.put({ op: "u", before: { id: 2 }, after: { tenant: "a", id: 4, amount: 18 } });
+	q.put(null, { tenant: "a", id: 2 });
+	q.put(null, { tenant: "a", id: 2, shard: "bad" });
+	q.put({ op: "c", after: { tenant: "b", id: 1, shard: 2, amount: 10 } });
+	await settled(db, "SELECT tenant, k, amount FROM g", [
+		["a", null, 9],
+		["a", 4, 12],
+		["b", 3, 10],
+	]);
+	assert.equal(
+		db.problems.reduce((n, p) => n + p.count, 0),
+		4,
+	);
+});
+
+test("Canal swaps keys together and checks the full update before removing any rows", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE orders (id int PRIMARY KEY, price int NOT NULL) WITH (connector = 'queue') FORMAT CANAL ENCODE JSON");
+	const row = (id: number, price: number | null) => ({ id: String(id), price: price === null ? null : String(price) });
+	const old = [{ id: "1" }, { id: "2" }];
+	q.put({ type: "INSERT", isDdl: false, data: [row(1, 12), row(2, 21)] });
+	q.put({ type: "UPDATE", isDdl: false, data: [row(2, 13), row(1, 22)], old });
+	q.put({ type: "UPDATE", isDdl: false, data: [row(3, 23), row(4, null)], old });
+	q.put({ type: "UPDATE", isDdl: false, data: [row(3, 23)], old });
+	q.put({ type: "INSERT", isDdl: false, data: [row(5, 51)] });
+	await settled(db, "SELECT * FROM orders", [
+		[1, 22],
+		[2, 13],
+		[5, 51],
+	]);
+	assert.equal(db.problems.length, 2);
+	assert.match(db.problems[1]!.message, /one old object/);
+});
+
+test("Debezium distinguishes an omitted key from an explicit NULL key", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE t (id varchar PRIMARY KEY, n int) WITH (connector = 'queue') FORMAT DEBEZIUM ENCODE JSON");
+	q.put({ op: "c", after: { id: "a", n: 1 } });
+	q.put({ op: "u", before: { id: "a" }, after: { n: 2 } });
+	q.put({ op: "u", before: { id: "a" }, after: [] });
+	q.put({ op: "c", after: { id: "b", n: 3 } });
+	q.put({ op: "u", before: { id: "b" }, after: { id: null, n: 4 } });
+	await settled(db, "SELECT * FROM t", [
+		["a", 1],
+		[null, 4],
+	]);
+	assert.equal(db.problems.length, 2);
+	assert.match(db.problems[0]!.message, /missing key column "id"/);
+});
+
+test("Debezium MongoDB keeps the message offset on updates", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec(
+		"CREATE TABLE t (_id int, payload jsonb) INCLUDE offset AS pos WITH (connector = 'queue') FORMAT DEBEZIUM_MONGO ENCODE JSON",
+	);
+	q.messages.push(
+		{ value: JSON.stringify({ op: "c", after: { _id: 1 } }), offset: "11" },
+		{ value: JSON.stringify({ op: "u", before: { _id: 1 }, after: { _id: 2 } }), offset: "12" },
+	);
+	await settled(db, "SELECT _id, pos FROM t", [[2, "12"]]);
+	assert.deepEqual(db.problems, []);
+});
+
+test("Debezium uses the SQL type when comparing binary keys", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE b (id bytea PRIMARY KEY, n int) WITH (connector = 'queue') FORMAT DEBEZIUM ENCODE JSON");
+	const first = { id: "/w==", n: 1 };
+	const second = { id: "/g==", n: 2 };
+	q.put({ op: "c", after: first });
+	q.put({ op: "u", before: first, after: second });
+	await settled(db, "SELECT encode(id, 'hex'), n FROM b", [["fe", 2]]);
+	assert.deepEqual(db.problems, []);
+});
+
+test("Maxwell recomputes generated keys for a move and a delete", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE g (id int, k AS id + 1, PRIMARY KEY (k)) WITH (connector = 'queue') FORMAT MAXWELL ENCODE JSON");
+	q.put({ type: "insert", data: { id: 1 } });
+	q.put({ type: "update", data: { id: 2 }, old: { id: 1 } });
+	await settled(db, "SELECT * FROM g", [[2, 3]]);
+	q.put({ type: "delete", data: { id: 2 } });
+	await settled(db, "SELECT * FROM g", []);
+	assert.deepEqual(db.problems, []);
+});
+
+test("invalid UTF-8 in a change or tombstone cannot delete a real replacement character", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE t (id varchar PRIMARY KEY, n int) WITH (connector = 'queue') FORMAT DEBEZIUM ENCODE JSON");
+	q.put({ op: "c", after: { id: "\ufffd", n: 1 } });
+	const bad = Buffer.concat([Buffer.from('{"id":"'), Buffer.of(255), Buffer.from('"}')]);
+	q.put(Buffer.concat([Buffer.from('{"op":"d","before":'), bad, Buffer.from("}")]));
+	q.put(null, bad);
+	q.put({ op: "c", after: { id: "ok", n: 2 } });
+	await settled(db, "SELECT * FROM t", [
+		["\ufffd", 1],
+		["ok", 2],
+	]);
+	assert.equal(
+		db.problems.reduce((n, p) => n + p.count, 0),
+		2,
+	);
+	assert.match(db.problems[0]!.message, /utf-8/i);
+});
+
+test("an unreadable CSV header skips its split until a valid header arrives", async (t) => {
+	const source: SourceConnector = {
+		formats: { plain: ["csv"] },
+		async *read() {
+			yield { split: "a", header: true, messages: [{ value: Buffer.of(255) }, { value: "1,2" }] };
+			yield { split: "a", messages: [{ value: "3,4" }] };
+			yield { split: "b", header: true, messages: [{ value: "id,v" }, { value: "5,6" }] };
+			yield { split: "a", header: true, messages: [{ value: "v,id" }, { value: "7,8" }] };
+		},
+	};
+	const db = await openDb(t, { sources: { queue: source } });
+	await db.exec("CREATE TABLE t (id int, v int) WITH (connector = 'queue') FORMAT PLAIN ENCODE CSV");
+	await settled(db, "SELECT * FROM t", [
+		[5, 6],
+		[8, 7],
+	]);
+	assert.equal(db.problems.length, 1);
+});
+
 test("CSV, bytes and hidden columns", async (t) => {
 	const { q, db } = await setup(t);
 	await db.exec(

@@ -1,9 +1,10 @@
 import type { ColumnInfo, SourceSpec } from "../catalog/objects.ts";
 import { fromJs } from "../engine/js-values.ts";
 import { bindError, messageOf, notSupported, RisingWaveError, SqlState } from "../errors.ts";
+import type { Ingest } from "../stream/ingest.ts";
 import { DataType } from "../types/data-type.ts";
-import { JSON_NULL, type Json, jsonField } from "../types/jsonb.ts";
-import { type Row, type Value, valueFromText } from "../types/value.ts";
+import { JSON_NULL, type Json, JsonObject, jsonField } from "../types/jsonb.ts";
+import { type Row, rowComparator, type Value, valueFromText } from "../types/value.ts";
 import type { ConnectorColumn, ConnectorConfig, SourceBatch, SourceMessage } from "./connector.ts";
 import { csvFields } from "./csv.ts";
 import type { FileAccess } from "./files.ts";
@@ -18,18 +19,30 @@ export interface DecodedRow {
 	readonly deleted: boolean;
 }
 
+/** A single message whose old and new keys need one conflict decision. */
+export interface KeyMove {
+	readonly start: number;
+	readonly end: number;
+	readonly pairs: readonly [Row, Row][];
+}
+
 /** What the decoder needs to know about the table or source. */
 export interface DecoderTarget {
 	readonly columns: readonly ColumnInfo[];
 	readonly rowId: number | null;
 	readonly primaryKey: readonly number[];
+	readonly ingest?: Ingest;
 	readonly spec: SourceSpec;
 	/** Told about values and messages that could not be read. */
 	readonly onError: (message: string) => void;
 }
 
 type Format = Pick<ConnectorConfig, "options" | "format" | "encode" | "encodeOptions">;
-type Decode = (m: SourceMessage, split: string) => DecodedRow[];
+interface MessageRow extends DecodedRow {
+	readonly before?: Row;
+	readonly requireNonNullKey?: boolean;
+}
+type Decode = (m: SourceMessage, split: string) => MessageRow[];
 
 const insert = (row: Row): DecodedRow[] => [{ row, deleted: false }];
 
@@ -51,7 +64,7 @@ export const INCLUDED: Readonly<Record<string, DataType>> = {
 	header: HEADERS,
 };
 
-const decoder = new TextDecoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
 const textOf = (v: Uint8Array | string): string => (typeof v === "string" ? v : decoder.decode(v));
 const bytesOf = (v: Uint8Array | string): Uint8Array => (typeof v === "string" ? Buffer.from(v) : v);
 
@@ -61,16 +74,25 @@ export class Decoder {
 	/** Columns that the messages fill, by position in the row. */
 	private readonly own: readonly number[];
 	private readonly fields: readonly ConnectorColumn[];
+	private readonly compareKey: (a: Row, b: Row) => number;
+	private readonly generatedKey: boolean;
+	private readonly keyInputs: ReadonlySet<number>;
 	private decode: Decode = () => [];
 	/** To be called and waited for before each batch. */
 	prepare: (batch: SourceBatch) => Promise<void> = async () => {};
 	/** The names in the header of each split of CSV. */
-	private readonly names = new Map<string, readonly string[]>();
+	private readonly names = new Map<string, readonly string[] | null>();
 	private readonly delimiter: string = ",";
 	private readonly objects: { name: string; at: number; read: (v: unknown) => Value }[];
 
 	private constructor(target: DecoderTarget, config: Format) {
 		this.target = target;
+		this.compareKey = rowComparator(
+			target.columns.map((c) => c.type),
+			target.primaryKey.map((column) => ({ column, desc: false, nullsFirst: true })),
+		);
+		this.generatedKey = target.primaryKey.some((k) => target.columns[k]!.generatedSql !== undefined);
+		this.keyInputs = target.ingest?.keyInputs ?? new Set(target.primaryKey);
 		const taken = new Set(target.spec.include.map((i) => i.column));
 		this.own = target.columns.flatMap((c, i) => (c.generatedSql !== undefined || i === target.rowId || taken.has(i) ? [] : [i]));
 		this.fields = this.own.map((at) => ({ name: target.columns[at]!.name, type: target.columns[at]!.type }));
@@ -93,13 +115,19 @@ export class Decoder {
 			.map(({ name, type }) => ({ name, type }));
 	}
 
-	batch(batch: SourceBatch): DecodedRow[] {
+	batch(batch: SourceBatch, moves?: KeyMove[]): DecodedRow[] {
 		const out: DecodedRow[] = [];
 		const width = this.target.columns.length;
+		const add = (raw: Row, deleted: boolean, requireNonNullKey = false) => {
+			if (batch.messages === undefined && this.target.spec.include.length > 0) this.include(raw, { value: null }, batch);
+			const row = this.complete(raw, deleted);
+			if (row === null || (requireNonNullKey && this.target.primaryKey.some((k) => row[k] === null))) return;
+			out.push({ row, deleted });
+		};
 		for (const tuple of batch.tuples ?? []) {
 			const row: Value[] = new Array(width).fill(null);
 			for (const [i, at] of this.own.entries()) row[at] = tuple[i]!;
-			out.push({ row, deleted: false });
+			add(row, false);
 		}
 		const objects = (rows: SourceBatch["rows"], deleted: boolean) => {
 			for (const o of rows ?? []) {
@@ -111,7 +139,7 @@ export class Decoder {
 					}
 					return row;
 				});
-				if (row !== undefined) out.push({ row, deleted });
+				if (row !== undefined) add(row, deleted);
 			}
 		};
 		objects(batch.rows, false);
@@ -119,18 +147,54 @@ export class Decoder {
 		const split = batch.split ?? "0";
 		for (const [i, m] of (batch.messages ?? []).entries()) {
 			if (i === 0 && batch.header === true && m.value !== null) {
-				this.names.set(split, csvFields(textOf(m.value), this.delimiter));
+				const header = m.value;
+				this.names.set(split, this.guard(() => csvFields(textOf(header), this.delimiter)) ?? null);
 				continue;
 			}
+			// A malformed header leaves the order of every column in this split unknown.
+			if (this.names.get(split) === null) continue;
 			const rows = this.guard(() => this.decode(m, split)) ?? [];
-			for (const r of rows) {
-				this.include(r.row as Value[], m, batch);
-				out.push(r);
+			if (this.target.spec.include.length > 0) {
+				for (const r of rows) {
+					this.include(r.row, m, batch);
+					if (r.before) for (const { column } of this.target.spec.include) r.before[column] = r.row[column]!;
+				}
 			}
+			if (rows[0]?.before !== undefined) {
+				this.update(rows, out, moves);
+				continue;
+			}
+			for (const r of rows) add(r.row, r.deleted, r.requireNonNullKey);
 		}
-		if (batch.messages === undefined && this.target.spec.include.length > 0)
-			for (const r of out) this.include(r.row as Value[], { value: null }, batch);
 		return out;
+	}
+
+	/** Reject the whole change when computing the key fails, including on a delete. */
+	private complete(row: Row, deleted: boolean): Row | null {
+		const { ingest } = this.target;
+		if (!ingest) return row;
+		if (!this.generatedKey) return deleted ? row : ingest.accept(row);
+		return this.guard(() => (deleted ? ingest.complete(row, true) : ingest.accept(row, true))) ?? null;
+	}
+
+	/** One Canal message can move several keys, including swapping two of them. */
+	private update(changes: MessageRow[], out: DecodedRow[], moves?: KeyMove[]): void {
+		const start = out.length;
+		const inserts: DecodedRow[] = [];
+		const pairs: [Row, Row][] | undefined = moves ? [] : undefined;
+		for (const change of changes) {
+			const row = this.complete(change.row, false);
+			const before = this.complete(change.before!, true);
+			if (row === null || before === null) {
+				out.length = start;
+				return;
+			}
+			if (this.compareKey(before, row) !== 0) out.push({ row: before, deleted: true });
+			pairs?.push([before, row]);
+			inserts.push({ row, deleted: false });
+		}
+		if (moves && pairs && out.length > start) moves.push({ start, end: out.length + inserts.length, pairs });
+		for (const change of inserts) out.push(change);
 	}
 
 	private guard<T>(f: () => T): T | undefined {
@@ -190,8 +254,8 @@ export class Decoder {
 
 	/** A value that does not fit becomes NULL, but not in the key. */
 	private bad(at: number, error: Error): void {
-		const { columns, primaryKey, onError } = this.target;
-		if (primaryKey.includes(at)) throw error;
+		const { columns, onError } = this.target;
+		if (this.keyInputs.has(at)) throw error;
 		onError(`put NULL into column "${columns[at]!.name}": ${error.message}`);
 	}
 
@@ -246,13 +310,18 @@ export class Decoder {
 	}
 
 	/** Reads the columns from an object, by their names. */
-	private document(rules: JsonRules): (doc: Json) => Row {
+	private document(rules: JsonRules, change = false): (doc: Json, fallback?: Row) => Row {
 		const readers = this.target.columns.map((c) => jsonReader(c.type, rules));
-		return (doc) =>
-			this.row((at, c) => {
+		return (doc, fallback) => {
+			if (change && !(doc instanceof JsonObject)) throw new Error("expected a change row as an object");
+			return this.row((at, c) => {
 				const v = fieldOf(doc, c.name);
+				if (v === undefined && fallback) return fallback[at]!;
+				// A missing field and an explicit SQL NULL identify different changes.
+				if (v === undefined && change && this.keyInputs.has(at)) throw new Error(`missing key column "${c.name}"`);
 				return v === undefined || v === JSON_NULL ? null : readers[at]!(v);
 			});
+		};
 	}
 
 	/** A row without values. INCLUDE KEY can put the key into it. */
@@ -305,30 +374,23 @@ export class Decoder {
 	 * A message without a value follows a delete. In a topic that Kafka compacts it can be the only one left of the two,
 	 * so it deletes the row with its key as well.
 	 */
-	private tombstone(key: Row | null): DecodedRow[] {
-		return key === null || this.target.primaryKey.some((k) => key[k] === null) ? [] : [{ row: key, deleted: true }];
+	private tombstone(key: Row | null): MessageRow[] {
+		// Debezium JSON checks field presence while reading the key. Its explicit
+		// null is a value. Avro can also yield NULL for a missing writer field.
+		const requireNonNullKey = this.target.spec.encode !== "json" || this.target.spec.format !== "debezium";
+		return key === null ? [] : [{ row: key, deleted: true, requireNonNullKey }];
 	}
 
 	/** What a change event does. */
-	private change(op: string, before: () => Row | null, after: () => Row | null, key: () => Row | null): DecodedRow[] {
+	private change(op: string, before: (fallback?: Row) => Row | null, after: () => Row | null, key: () => Row | null): MessageRow[] {
 		switch (op) {
 			case "r":
 			case "c":
 			case "u": {
 				const row = after();
 				if (row === null) throw new Error("an event without the row after it");
-				const old = op === "u" ? before() : null;
-				if (old !== null) {
-					// The key of a row can change too.
-					const { primaryKey, columns } = this.target;
-					const moved = primaryKey.some((k) => String(old[k]) !== String(row[k]) && columns[k]!.generatedSql === undefined);
-					if (moved)
-						return [
-							{ row: old, deleted: true },
-							{ row, deleted: false },
-						];
-				}
-				return insert(row);
+				const old = op === "u" ? before(row) : null;
+				return old === null ? insert(row) : [{ row, deleted: false, before: old }];
 			}
 			case "d": {
 				const row = before() ?? key();
@@ -341,7 +403,11 @@ export class Decoder {
 	}
 
 	/** Reads change events of Debezium, with or without their schema. */
-	private events(parse: (v: Uint8Array | string) => Json, row: (v: Json) => Row | null, keyRow: (v: Json) => Row | null): Decode {
+	private events(
+		parse: (v: Uint8Array | string) => Json,
+		row: (v: Json, fallback?: Row) => Row | null,
+		keyRow: (v: Json) => Row | null,
+	): Decode {
 		const payload = (v: Uint8Array | string): Json => {
 			const doc = parse(v);
 			return fieldOf(doc, "payload") ?? doc;
@@ -352,16 +418,16 @@ export class Decoder {
 			const event = payload(m.value);
 			const op = fieldOf(event, "op");
 			if (typeof op !== "string") throw new Error("an event of Debezium without `op`");
-			const part = (name: string) => () => {
+			const part = (name: string) => (fallback?: Row) => {
 				const v = fieldOf(event, name);
-				return v === undefined || v === JSON_NULL ? null : row(v);
+				return v === undefined || v === JSON_NULL ? null : row(v, fallback);
 			};
 			return this.change(op, part("before"), part("after"), key);
 		};
 	}
 
 	private debezium(o: ConnectorConfig["encodeOptions"], parse: (v: Uint8Array | string) => Json): Decode {
-		const one = this.document(jsonRules(o, DEBEZIUM_RULES));
+		const one = this.document(jsonRules(o, DEBEZIUM_RULES), true);
 		const ignoreKey = flag(o, "ignore_key", false);
 		return this.events(parse, one, ignoreKey ? () => null : one);
 	}
@@ -390,7 +456,7 @@ export class Decoder {
 	}
 
 	private maxwell(parse: (v: Uint8Array | string) => Json): Decode {
-		const one = this.document(PLAIN_RULES);
+		const one = this.document(PLAIN_RULES, true);
 		return (m) => {
 			if (m.value === null || m.value.length === 0) return [];
 			const event = parse(m.value);
@@ -398,12 +464,17 @@ export class Decoder {
 			const data = fieldOf(event, "data");
 			if (data === undefined || !(type === "insert" || type === "update" || type === "delete" || type === "bootstrap-insert"))
 				throw new Error("not a change of a row by Maxwell");
+			const old = type === "update" ? fieldOf(event, "old") : undefined;
+			if (old !== undefined && old !== JSON_NULL) {
+				const row = one(data);
+				return [{ row, deleted: false, before: one(old, row) }];
+			}
 			return [{ row: one(data), deleted: type === "delete" }];
 		};
 	}
 
 	private canal(parse: (v: Uint8Array | string) => Json): Decode {
-		const one = this.document(CANAL_RULES);
+		const one = this.document(CANAL_RULES, true);
 		return (m) => {
 			if (m.value === null || m.value.length === 0) return [];
 			const event = parse(m.value);
@@ -413,7 +484,15 @@ export class Decoder {
 			const type = fieldOf(event, "type");
 			if (type !== "INSERT" && type !== "UPDATE" && type !== "DELETE") throw new Error("op field not found in canal json");
 			const data = fieldOf(event, "data");
-			if (!Array.isArray(data)) throw new Error("field `data` is missing for creating event");
+			if (!Array.isArray(data)) throw new Error("expected an array of rows in Canal data");
+			const old = type === "UPDATE" ? fieldOf(event, "old") : undefined;
+			if (old !== undefined && old !== JSON_NULL) {
+				if (!Array.isArray(old) || old.length !== data.length) throw new Error("expected one old object per Canal update");
+				return data.map((x, i) => {
+					const row = one(x);
+					return { row, deleted: false, before: one(old[i]!, row) };
+				});
+			}
 			return data.map((x) => ({ row: one(x), deleted: type === "DELETE" }));
 		};
 	}
