@@ -23,7 +23,10 @@ Options:
       --epoch-ms <ms>       How often materialized views show new data (default 1000)
       --run <file>          Runs the SQL in a file first
       --version             Prints the version
-      --help                Prints this text
+      --help                Prints this text (also -h on its own)
+
+Example:
+  risingwave --data-dir ./data --port 4566
 `;
 
 const { values } = (() => {

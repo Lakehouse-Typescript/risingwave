@@ -1,6 +1,8 @@
-# RisingWave TypeScript — Streaming SQL and materialized views
+# RisingWave TypeScript
 
-Maintain SQL aggregates as rows arrive in Node.js. Run this independent implementation of RisingWave 3.1 SQL in memory, persist views on disk, or connect PostgreSQL clients to its server.
+Define a report once as a materialized view. As orders arrive, the view keeps each customer’s order count and total up to date.
+
+This independent TypeScript implementation of RisingWave 3.1 streaming SQL runs in memory or on disk. PostgreSQL clients can connect to the Node.js server.
 
 Node.js 22.15+ · [`risingwave` on npm](https://www.npmjs.com/package/risingwave) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Streaming examples and deployment](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
@@ -10,7 +12,7 @@ Node.js 22.15+ · [`risingwave` on npm](https://www.npmjs.com/package/risingwave
 npm install risingwave
 ```
 
-Save this as `example.mts` and run `node --experimental-strip-types example.mts`. The materialized view updates the order count and total for each customer after every insert.
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`. The program reads the same `totals` view before and after one more purchase.
 
 ```ts
 import { RisingWave } from "risingwave";
@@ -38,7 +40,7 @@ try {
 }
 ```
 
-Customer `a` places a third order worth 1.25.
+A third purchase of 1.25 raises the total for customer `a` from 46.50 to 47.75.
 
 ```text
 a: 2 orders, 46.50

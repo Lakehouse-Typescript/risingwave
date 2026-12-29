@@ -1,3 +1,4 @@
+import type { ValueOptions } from "../engine/js-values.ts";
 import type { DataType } from "../types/data-type.ts";
 import type { Row } from "../types/value.ts";
 
@@ -130,8 +131,8 @@ export interface SinkMessage {
 export interface SinkBatch {
 	/** Goes up with every batch, also after a restart. A batch that was not confirmed comes again with the same number. */
 	readonly epoch: bigint;
-	/** The changes as plain objects. */
-	changes(): SinkChange[];
+	/** The changes as plain objects, with the same value options as a query. */
+	changes(values?: ValueOptions): SinkChange[];
 	/** The changes the way FORMAT and ENCODE say. */
 	messages(): SinkMessage[];
 	/** Number of changes. */

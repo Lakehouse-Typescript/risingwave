@@ -216,6 +216,11 @@ await db.close();
 again. `epoch` is then the same too, so a store that remembers the last epoch
 can leave out what it already has.
 
+`batch.changes(values)` accepts the [same value options as queries](api.md#types)
+for both the current and previous rows. For example,
+`batch.changes({ timestamptz: "microseconds", numeric: "string" })` gives
+exact instants and decimal strings to a table writer.
+
 ```ts
 import { setTimeout } from "node:timers/promises";
 import { RisingWave, type SinkConnector } from "risingwave";

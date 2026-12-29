@@ -3,7 +3,7 @@ import type { SinkConnector, SourceConnector } from "./connectors/connector.ts";
 import type { Problem } from "./engine/cluster.ts";
 import { Database } from "./engine/database.ts";
 import type { FunctionBody } from "./engine/functions.ts";
-import { fromJs, type JsOptions, toJs } from "./engine/js-values.ts";
+import { fromJs, toJs, type ValueOptions } from "./engine/js-values.ts";
 import type { Argument, Notice, ResultColumn, Session, StatementResult } from "./engine/session.ts";
 import type { Watch } from "./engine/watch.ts";
 import { bindError, closed, notTooDeep, RisingWaveError, SqlState } from "./errors.ts";
@@ -12,15 +12,7 @@ import type { Name, Statement } from "./sql/ast.ts";
 import { parseExpr, parseSql } from "./sql/parser.ts";
 import type { Row } from "./types/value.ts";
 
-/** How values of SQL types come out as JavaScript values. */
-export interface ValueOptions {
-	/** `bigint` (default), or `number`, which throws for values that a number cannot hold exactly. */
-	readonly int8?: "bigint" | "number";
-	/** `decimal` for a {@link Decimal} (default), or `number`, which rounds. */
-	readonly numeric?: "decimal" | "number";
-	/** `date` for a Date (default), or `string`, which keeps the microseconds. */
-	readonly timestamptz?: "date" | "string";
-}
+export type { ValueOptions } from "./engine/js-values.ts";
 
 /** How a database is opened. */
 export interface OpenOptions {
@@ -177,7 +169,7 @@ class Parsed {
 
 /** Makes objects of rows. */
 function reader<R>(columns: readonly ResultColumn[], options: ValueOptions, mode: "object" | "array" = "object"): (row: Row) => R {
-	const read = columns.map((c) => ({ name: c.name, convert: toJs(c.type, { numeric: "decimal", ...options } as JsOptions) }));
+	const read = columns.map((c) => ({ name: c.name, convert: toJs(c.type, options) }));
 	if (mode === "array") return (row) => read.map(({ convert }, i) => (row[i] === null ? null : convert(row[i]!))) as R;
 	return (row) => {
 		const out: AnyRow = {};

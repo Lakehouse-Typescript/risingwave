@@ -1,4 +1,4 @@
-import { toJs } from "../engine/js-values.ts";
+import { toJs, type ValueOptions } from "../engine/js-values.ts";
 import { bindError, notSupported } from "../errors.ts";
 import { DELETE, type Op, UPDATE_DELETE } from "../stream/chunk.ts";
 import type { DataType } from "../types/data-type.ts";
@@ -67,8 +67,12 @@ export class Encoder {
 		const types = columns.map((c) => c.type);
 		this.keyOf = rowKey(types, this.key.length === 0 ? columns.map((_, i) => i) : this.key);
 		this.same = sameValues(types);
-		const convert = columns.map((c) => ({ name: c.name, f: toJs(c.type, {}) }));
-		this.object = (row) => Object.fromEntries(convert.map((c, i) => [c.name, row[i] === null ? null : c.f(row[i]!)]));
+		this.object = this.reader({});
+	}
+
+	private reader(options: ValueOptions): (row: Row) => Record<string, unknown> {
+		const convert = this.config.columns.map((c) => ({ name: c.name, f: toJs(c.type, options) }));
+		return (row) => Object.fromEntries(convert.map((c, i) => [c.name, row[i] === null ? null : c.f(row[i]!)]));
 	}
 
 	/** Makes the encoder of a sink. Reads the schema of its messages, if they have one. */
@@ -83,13 +87,13 @@ export class Encoder {
 		return {
 			epoch,
 			size: changes.length,
-			changes: () =>
-				changes.map(({ before, after }): SinkChange => {
-					if (after === null) return { op: "delete", row: this.object(before!) };
-					return before === null
-						? { op: "insert", row: this.object(after) }
-						: { op: "update", row: this.object(after), before: this.object(before) };
-				}),
+			changes: (options) => {
+				const object = options === undefined ? this.object : this.reader(options);
+				return changes.map(({ before, after }): SinkChange => {
+					if (after === null) return { op: "delete", row: object(before!) };
+					return before === null ? { op: "insert", row: object(after) } : { op: "update", row: object(after), before: object(before) };
+				});
+			},
 			messages: () => {
 				if (this.message === null) throw notSupported("writing messages without FORMAT ... ENCODE ...");
 				return changes.flatMap(this.message);

@@ -171,11 +171,14 @@ await db.close();
 | `boolean` | `boolean` | |
 | `smallint`, `integer`, `real`, `double precision` | `number` | |
 | `bigint`, `rw_int256` | `bigint` | `values: { int8: "number" }` gives numbers, and throws for one that is too large to be exact |
-| `numeric` | `Decimal` | `String(d)` and `Number(d)` convert it. `values: { numeric: "number" }` gives numbers, which are rounded |
+| `numeric` | `Decimal` | `values: { numeric: "string" }` keeps the digits and scale. `"number"` gives rounded numbers |
 | `varchar` | `string` | |
 | `bytea` | `Uint8Array` | |
-| `timestamptz` | `Date` | `values: { timestamptz: "string" }` keeps the microseconds |
-| `date`, `time`, `timestamp`, `interval` | `string` | such as `2024-02-29` and `2024-02-29 13:00:00` |
+| `timestamptz` | `Date` | `"string"` keeps the microseconds. `"microseconds"` gives a `bigint` since the Unix epoch |
+| `date` | `string` | `"days"` gives a `number` of days since 1970-01-01 |
+| `time` | `string` | `"microseconds"` gives a `bigint` since midnight |
+| `timestamp` | `string` | `"microseconds"` gives a `bigint` since 1970-01-01 00:00:00 on the local clock |
+| `interval` | `string` | such as `1 mon 2 days` |
 | `jsonb` | the plain value | |
 | `T[]`, `vector` | `Array` | |
 | `struct<…>` | object | |
@@ -185,6 +188,40 @@ await db.close();
 Parameters and `insert()` take the same values, and also text in the form that
 SQL reads. `undefined` counts as NULL in a parameter, and in `insert()` as a
 column that was left out.
+
+### Rows from Iceberg and Delta
+
+`insert()`, parameters and native sources accept integer day counts and
+`bigint` microseconds directly. The SQL column determines the unit and the
+time zone semantics. Choose the same units on output to pass rows from
+queries, streams and subscriptions on to another table.
+
+```ts
+import { RisingWave } from "risingwave";
+
+const db = await RisingWave.open({
+	values: {
+		date: "days", time: "microseconds", timestamp: "microseconds",
+		timestamptz: "microseconds", numeric: "string",
+	},
+});
+await db.exec("CREATE TABLE events (id bigint, day date, ts timestamptz, price numeric)");
+await db.insert("events", [{ id: 9007199254740993n, day: -1, ts: -1n, price: "12.3400" }]);
+console.log((await db.query("SELECT * FROM events")).rows[0]);
+await db.close();
+```
+
+```text
+{ id: 9007199254740993n, day: -1, ts: -1n, price: '12.3400' }
+```
+
+Use `date: "days"` for Iceberg and `date: "string"` for Delta. For SQL
+`timestamp` values with nanosecond precision, the default string keeps all
+nine fractional digits. Requesting microseconds checks that the conversion
+is exact. [Native sinks](connectors.md#a-sink-of-your-own) take these options
+on `batch.changes(values)`.
+
+### Numeric precision
 
 `count(*)` returns a `bigint`. Convert it to a decimal string to preserve its
 full precision in JSON. For counts in range, cast with `count(*)::int` or

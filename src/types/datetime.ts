@@ -12,6 +12,10 @@ import type { Interval } from "./interval.ts";
 export const USECS_PER_DAY_NUM = 86_400_000_000;
 export const NANOS_PER_DAY = 86_400_000_000_000n;
 export const NANOS_PER_SEC = 1_000_000_000n;
+const MIN_YEAR = -262143;
+const MAX_YEAR = 262142;
+export const MIN_DATE = daysFromCivil(MIN_YEAR, 1, 1);
+export const MAX_DATE = daysFromCivil(MAX_YEAR, 12, 31);
 
 /** Floor division for bigint. */
 export function floorDiv(a: bigint, b: bigint): bigint {
@@ -48,7 +52,7 @@ function daysInMonth(year: number, month: number): number {
 /** Days for a date that must exist, or null. */
 export function checkedDate(year: number, month: number, day: number): number | null {
 	if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null;
-	if (year < -262143 || year > 262142) return null;
+	if (year < MIN_YEAR || year > MAX_YEAR) return null;
 	return daysFromCivil(year, month, day);
 }
 
@@ -267,7 +271,7 @@ function addMonths(days: number, months: number): number {
 	const total = y * 12 + (m - 1) + months;
 	const ny = Math.floor(total / 12);
 	const nm = total - ny * 12 + 1;
-	if (ny < -262143 || ny > 262142) throw outOfRange("Timestamp");
+	if (ny < MIN_YEAR || ny > MAX_YEAR) throw outOfRange("Timestamp");
 	return daysFromCivil(ny, nm, Math.min(d, daysInMonth(ny, nm)));
 }
 

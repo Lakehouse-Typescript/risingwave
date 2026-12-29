@@ -1,18 +1,26 @@
-import { bindError, RisingWaveError, SqlState } from "../errors.ts";
+import { bindError, outOfRange, RisingWaveError, SqlState } from "../errors.ts";
 import { DataType } from "../types/data-type.ts";
-import { floorDiv } from "../types/datetime.ts";
+import { floorDiv, MAX_DATE, MIN_DATE } from "../types/datetime.ts";
 import { Decimal } from "../types/decimal.ts";
+import { USECS_PER_DAY } from "../types/interval.ts";
 import { fromJson, type Json, toJson } from "../types/jsonb.ts";
 import { type Value, valueFromText, valueToText } from "../types/value.ts";
 import { Variant } from "../types/variant.ts";
 
-export interface JsOptions {
-	/** `number` for functions, where arithmetic matters more than the last digits. */
-	readonly numeric?: "decimal" | "number";
-	/** `string` keeps the microseconds that a Date does not have. */
-	readonly timestamptz?: "date" | "string";
-	/** `number` throws for values that a number cannot hold exactly. */
+/** How values of SQL types come out as JavaScript values. */
+export interface ValueOptions {
+	/** `bigint` (default), or `number`, which throws for values that a number cannot hold exactly. */
 	readonly int8?: "bigint" | "number";
+	/** `decimal` for a {@link Decimal} (default), `string` for exact text, or `number`, which rounds. */
+	readonly numeric?: "decimal" | "number" | "string";
+	/** `string` (default), or `days` for a number of days since 1970-01-01. */
+	readonly date?: "string" | "days";
+	/** `string` (default), or `microseconds` for a bigint since midnight. */
+	readonly time?: "string" | "microseconds";
+	/** `string` (default), or `microseconds` for an exact bigint since 1970-01-01 00:00:00 on the local clock. */
+	readonly timestamp?: "string" | "microseconds";
+	/** `date` for a Date (default), `string` for exact text, or `microseconds` for a bigint since the Unix epoch. */
+	readonly timestamptz?: "date" | "string" | "microseconds";
 }
 
 type ToJs = (v: Value) => unknown;
@@ -33,18 +41,31 @@ const nullable =
 		v === null ? null : f(v);
 
 /** Converts values of a type to the ones JavaScript code works with. The argument is never NULL. */
-export function toJs(type: DataType, options: JsOptions = { numeric: "number" }): ToJs {
+export function toJs(type: DataType, options: ValueOptions = { numeric: "number" }): ToJs {
 	switch (type.kind) {
 		case "numeric":
+			if (options.numeric === "string") return (v) => (v as Decimal).toString();
 			return options.numeric === "number" ? (v) => (v as Decimal).toNumber() : same;
 		case "int8":
 		case "serial":
 			return options.int8 === "number" ? exact : same;
 		case "timestamptz":
+			if (options.timestamptz === "microseconds") return same;
 			return options.timestamptz === "string" ? (v) => valueToText(type, v, "UTC") : (v) => new Date(Number(floorDiv(v as bigint, 1000n)));
 		case "date":
+			return options.date === "days" ? same : (v) => valueToText(type, v, "UTC");
 		case "time":
+			return options.time === "microseconds" ? (v) => BigInt(v as number) : (v) => valueToText(type, v, "UTC");
 		case "timestamp":
+			if (options.timestamp !== "microseconds") return (v) => valueToText(type, v, "UTC");
+			return (v) => {
+				const nanos = v as bigint;
+				if (nanos % 1000n !== 0n)
+					throw new RisingWaveError(SqlState.NumericValueOutOfRange, "timestamp has sub-microsecond precision", {
+						hint: "Read timestamps as strings to keep nanoseconds.",
+					});
+				return nanos / 1000n;
+			};
 		case "interval":
 			return (v) => valueToText(type, v, "UTC");
 		case "jsonb":
@@ -72,6 +93,10 @@ export function toJs(type: DataType, options: JsOptions = { numeric: "number" })
 			return same;
 	}
 }
+
+const MIN_MICROS = BigInt(MIN_DATE) * USECS_PER_DAY;
+const MAX_MICROS = BigInt(MAX_DATE + 1) * USECS_PER_DAY - 1n;
+const MILLIS_PER_DAY = Number(USECS_PER_DAY / 1000n);
 
 const LIMITS: Partial<Record<DataType["kind"], [bigint, bigint]>> = {
 	int2: [-32768n, 32767n],
@@ -143,12 +168,27 @@ export function fromJs(type: DataType): FromJs {
 		case "timestamptz":
 			return (v) => {
 				if (typeof v === "string") return text(v);
-				if (!(v instanceof Date) || Number.isNaN(v.getTime())) throw wrong(v);
-				const iso = v.toISOString();
-				if (type.kind === "timestamptz") return BigInt(v.getTime()) * 1000n;
-				return text(
-					type.kind === "date" ? iso.slice(0, 10) : type.kind === "time" ? iso.slice(11, 23) : iso.slice(0, 23).replace("T", " "),
-				);
+				if (v instanceof Date) {
+					const ms = v.getTime();
+					if (Number.isNaN(ms)) throw wrong(v);
+					if (type.kind === "timestamptz") return BigInt(ms) * 1000n;
+					// As with ISO text, use the UTC clock even for dates before the epoch.
+					const day = Math.floor(ms / MILLIS_PER_DAY);
+					if (type.kind === "time") return (ms - day * MILLIS_PER_DAY) * 1000;
+					v = type.kind === "date" ? day : BigInt(ms) * 1000n;
+				}
+				if (type.kind === "date") {
+					if (typeof v !== "number") throw wrong(v);
+					if (!Number.isInteger(v) || v < MIN_DATE || v > MAX_DATE) throw outOfRange("Date");
+					return v;
+				}
+				if (typeof v !== "bigint") throw wrong(v);
+				if (type.kind === "time") {
+					if (v < 0n || v >= USECS_PER_DAY) throw outOfRange("Time");
+					return Number(v);
+				}
+				if (v < MIN_MICROS || v > MAX_MICROS) throw outOfRange("Timestamp");
+				return type.kind === "timestamp" ? v * 1000n : v;
 			};
 		case "interval":
 			return (v) => {
