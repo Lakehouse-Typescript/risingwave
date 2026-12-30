@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { field, schema, tableFromArrays, tableFromIPC, tableToIPC } from "arrow-typescript";
 import { type ArrowBatch, SqlState } from "../src/index.ts";
 import { openDb } from "./helpers.ts";
 
@@ -106,4 +107,23 @@ test("Arrow checks empty, incomplete and invalid columns before publishing any r
 		{ id: 12, label: null },
 		{ id: 12, label: null },
 	]);
+});
+
+test("Arrow IPC batches preserve adjacent bigint keys and null stations", async (t) => {
+	const db = await openDb(t);
+	const ids = [9007199254740992n, 9007199254740993n];
+	const trips = tableFromArrays(
+		{ station: ["west", null], id: ids },
+		schema([field("station", "utf8", true), field("id", "int64", false)]),
+	);
+	for (const format of ["file", "stream"] as const) {
+		const table = `rides_${format}`;
+		await db.exec(`CREATE TABLE ${table} (id bigint PRIMARY KEY, station varchar)`);
+		const decoded = tableFromIPC(tableToIPC(trips, format));
+		for (const batch of decoded.batches) await db.insertArrow(table, batch);
+		assert.deepEqual((await db.query(`SELECT * FROM ${table} ORDER BY id`)).rows, [
+			{ id: ids[0], station: "west" },
+			{ id: ids[1], station: null },
+		]);
+	}
 });
