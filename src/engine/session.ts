@@ -35,6 +35,16 @@ import { showStatement } from "./show.ts";
 /** How long a statement may hold the thread before others get a turn, in milliseconds. */
 const SLICE_MS = 10;
 
+/**
+ * The portion of an Arrow table or record batch used by insertArrow().
+ * Both arrow-typescript and Apache Arrow JS expose these fields.
+ */
+export interface ArrowBatch {
+	readonly numRows: number;
+	readonly schema: { readonly fields: readonly { readonly name: string }[] };
+	getChildAt(index: number): { readonly length: number; get(index: number): unknown } | null;
+}
+
 export interface ResultColumn {
 	readonly name: string;
 	readonly type: DataType;
@@ -426,6 +436,49 @@ export class Session implements BindSession {
 					if (v === undefined) continue;
 					given.push(c);
 					if (v !== null) row[c.at] = c.read(v);
+				}
+				rows.push(filler.complete(row, given));
+			}
+			await this.store(filler.table, rows);
+			return rows.length;
+		} finally {
+			this.end();
+		}
+	}
+
+	/** Resolve the field order and readers once, then fill native rows directly from vectors. */
+	async insertArrow(name: Name, batch: ArrowBatch): Promise<number> {
+		this.begin("");
+		try {
+			const filler = this.filler(findTable(this, name, "insert into"));
+			if (
+				!Number.isSafeInteger(batch?.numRows) ||
+				batch.numRows < 0 ||
+				!Array.isArray(batch.schema?.fields) ||
+				typeof batch.getChildAt !== "function"
+			) {
+				throw invalidParam("batch", "expected an Arrow table or record batch");
+			}
+			const { numRows } = batch;
+			const names = batch.schema.fields.map((field) => field?.name);
+			if (names.some((name) => typeof name !== "string") || new Set(names).size !== names.length) {
+				throw invalidParam("batch", "Arrow column names must be distinct strings");
+			}
+			const given = names.length === 0 ? [] : filler.columns(names);
+			const columns = given.map(({ at, type }, i) => {
+				const vector = batch.getChildAt(i);
+				if (!vector || vector.length !== numRows || typeof vector.get !== "function") {
+					throw invalidParam("batch", `expected ${numRows} values in Arrow column ${names[i]}`);
+				}
+				return { at, vector, read: fromJs(type) };
+			});
+			const rows: Row[] = [];
+			for (let i = 0; i < numRows; ++i) {
+				const row = filler.empty();
+				for (const { at, vector, read } of columns) {
+					const value = vector.get(i);
+					if (value === undefined) throw invalidParam("batch", `undefined value in Arrow row ${i}`);
+					if (value !== null) row[at] = read(value);
 				}
 				rows.push(filler.complete(row, given));
 			}

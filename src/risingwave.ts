@@ -4,7 +4,7 @@ import type { Problem } from "./engine/cluster.ts";
 import { Database } from "./engine/database.ts";
 import type { FunctionBody } from "./engine/functions.ts";
 import { fromJs, toJs, type ValueOptions } from "./engine/js-values.ts";
-import type { Argument, Notice, ResultColumn, Session, StatementResult } from "./engine/session.ts";
+import type { Argument, ArrowBatch, Notice, ResultColumn, Session, StatementResult } from "./engine/session.ts";
 import type { Watch } from "./engine/watch.ts";
 import { bindError, closed, notTooDeep, RisingWaveError, SqlState } from "./errors.ts";
 import { checkOptions, type Known } from "./options.ts";
@@ -374,6 +374,14 @@ export class Connection implements AsyncDisposable {
 		if (typeof rows?.[Symbol.iterator] !== "function" || typeof rows === "string")
 			return Promise.reject(new RisingWaveError(SqlState.InvalidParameterValue, "insert() takes a list of rows, such as [{ id: 1 }]"));
 		return this.turn(undefined, () => this.session.insertObjects(nameOf(table), rows as Iterable<AnyRow>));
+	}
+
+	/**
+	 * Inserts a finite Arrow table or record batch by column name. Values follow insert()
+	 * conversions. Validates the whole batch before handing rows to the table.
+	 */
+	insertArrow(table: string, batch: ArrowBatch): Promise<number> {
+		return this.turn(undefined, () => this.session.insertArrow(nameOf(table), batch));
 	}
 
 	/**

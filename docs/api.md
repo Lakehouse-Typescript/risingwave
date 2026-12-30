@@ -86,7 +86,11 @@ await db.close();
 - `stream(sql, params, { signal, rowMode })` gives rows without holding all of
   them. The rows are those of the moment when the loop starts, and other
   statements can run inside of the loop, also on the same connection.
-- `insert(table, rows)` is the fastest way to add many rows.
+- `insert(table, rows)` adds an iterable of row objects.
+- `insertArrow(table, batch)` reads a table or record batch by column name.
+  It binds each vector once, converts values with the same rules as `insert`,
+  and validates the full input before submitting the rows. Both methods return
+  the number of input rows.
 
 Pass an `AbortSignal` to cancel a statement. `query<User>` declares the expected
 row shape for TypeScript. Validate rows in your application for runtime checks.
@@ -111,6 +115,29 @@ What `query` and `insert` have written can be read by the next statement, also
 in the views that depend on it. `SET implicit_flush = false` turns that off:
 writes are then faster and become visible with the next epoch, or after
 `db.flush()`.
+
+### Insert an Arrow batch
+
+Both `arrow-typescript` and Apache Arrow JS provide the required table and
+record batch interface. For a stream, submit each batch as it arrives.
+Omitted columns receive their defaults. A null entry supplies SQL NULL.
+
+```ts
+import { field, schema, tableFromArrays } from "arrow-typescript";
+import { RisingWave } from "risingwave";
+
+const db = await RisingWave.open();
+try {
+  await db.exec("CREATE TABLE trips (id bigint PRIMARY KEY, station varchar)");
+  const trips = tableFromArrays(
+    { station: ["west", "east"], id: [9007199254740992n, 9007199254740993n] },
+    schema([field("station", "utf8"), field("id", "int64")]),
+  );
+  for (const batch of trips.batches) await db.insertArrow("trips", batch);
+} finally {
+  await db.close();
+}
+```
 
 ## Follow changes
 

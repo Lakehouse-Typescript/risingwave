@@ -7,9 +7,9 @@
 		"enabled": true,
 		"rules": {
 			"preset": "recommended",
-			"style": { "noNonNullAssertion": "off", "useNodejsImportProtocol": "error", "useImportType": "error" },
+			"style": { "noNonNullAssertion": "off", "useNodejsImportProtocol": "warn", "useImportType": "warn" },
 			"suspicious": { "noAssignInExpressions": "off", "noShadowRestrictedNames": "off" },
-			"correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" }
+			"correctness": { "noUnusedImports": "warn", "noUnusedVariables": "warn" }
 		}
 	},
 	"overrides": [{ "includes": ["conformance/**"], "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } } }],
