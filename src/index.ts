@@ -33,5 +33,6 @@ export {
 	type SubscribeOptions,
 	type ValueOptions,
 } from "./risingwave.ts";
-export { DataType } from "./types/data-type.ts";
+export { DataType, type TypeKind, type StructField } from "./types/data-type.ts";
 export { Decimal } from "./types/decimal.ts";
+export type { Row } from "./types/value.ts";

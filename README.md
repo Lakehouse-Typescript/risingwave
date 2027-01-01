@@ -4,7 +4,7 @@ Define a report once as a materialized view. As orders arrive, the view keeps ea
 
 This independent TypeScript implementation of RisingWave 3.1 streaming SQL runs in memory or on disk. PostgreSQL clients can connect to the Node.js server.
 
-Node.js 22.15+ · [`risingwave` on npm](https://www.npmjs.com/package/risingwave) · [Quick start](#quick-start) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Streaming examples and deployment](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 22.15+ · [`risingwave` on npm](https://www.npmjs.com/package/risingwave) · [Quick start](#quick-start) · [Install from source](#install-from-source) · [CLI](#command-line) · [Features](https://github.com/Lakehouse-Typescript/risingwave/blob/main/FEATURES.md) · [Streaming examples and deployment](docs/usage.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
@@ -54,6 +54,18 @@ Pass `{ dataDir: "./data" }` to `RisingWave.open()` to keep tables and views acr
 Use `npx risingwave --help` for options and `npx risingwave --version` to check the installed version.
 
 When you move from the embedded example to a server, set `--data-dir` for the saved state and `--port` for clients. Reopen the same directory to check the view after a restart.
+
+## Install from source
+
+From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `risingwave` CLI.
+
+```sh
+npm install
+app=$(mktemp -d)
+npm pack --silent --pack-destination "$app"
+npm --prefix "$app" install "$app"/*.tgz
+"$app/node_modules/.bin/risingwave" --version
+```
 
 ## Guides
 
