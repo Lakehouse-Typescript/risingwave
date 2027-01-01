@@ -91,8 +91,8 @@ row with `k = 2`. An explicit `{"id":null}` selects the NULL key. The reader
 keeps existing rows intact when a required key field is missing, a field
 has the wrong type or the key expression raises an error.
 
-The source converts incompatible field values to NULL. A replacement that
-fails a `NOT NULL` check leaves the previous row in place. Check `db.problems`
+The source converts incompatible field values to NULL. The source keeps the previous row
+until its replacement satisfies the `NOT NULL` checks. Check `db.problems`
 for these diagnostics and for skipped messages, including malformed UTF-8.
 
 ## Files

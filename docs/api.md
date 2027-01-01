@@ -82,7 +82,7 @@ await db.close();
 - `query(sql, params, { signal, rowMode })` runs one statement and gives its
   rows.
 - `exec(sql, { signal })` runs several statements that are separated by `;`,
-  and gives a result for each. It stops at the first that fails.
+  and gives a result for each. It stops at the first error.
 - `stream(sql, params, { signal, rowMode })` gives rows without holding all of
   them. The rows are those of the moment when the loop starts, and other
   statements can run inside of the loop, also on the same connection.
