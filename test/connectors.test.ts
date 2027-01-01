@@ -353,6 +353,43 @@ async function startBroker(t: TestContext): Promise<string> {
 	});
 }
 
+test("malformed Kafka UPSERT values leave the row and its aggregate intact across a restart", async (t) => {
+	const brokers = await startBroker(t);
+	const client = new KafkaClient({ brokers: [brokers] });
+	t.after(() => client.disconnect());
+	const topic = "orders";
+	await client.admin.topics.createTopics({ topics: [{ name: topic, numPartitions: 1, replicationFactor: 1 }] });
+	const send = (key: string, value: string | null) =>
+		client.send({ topic, messages: [{ key: Buffer.from(key), value: value === null ? null : Buffer.from(value) }] });
+	const dataDir = await tempDir(t);
+	const open = () => openDb(t, { dataDir, epochMs: 20 });
+	const db = await open();
+	await db.exec(`CREATE TABLE orders (amount int, PRIMARY KEY (k)) INCLUDE KEY AS k
+		WITH (connector = 'kafka', topic = '${topic}', properties.bootstrap.server = '${brokers}', scan.startup.mode = 'earliest')
+		FORMAT UPSERT ENCODE JSON;
+		CREATE MATERIALIZED VIEW totals AS SELECT sum(amount) AS total FROM orders`);
+	await send("A", '{"amount":1150}');
+	await send("B", '{"amount":50}');
+	const total = async (d: RisingWave) => (await d.query<{ total: bigint }>("SELECT total FROM totals")).rows[0]?.total;
+	await until("both orders", async () => (await total(db)) === 1200n);
+	await send("A", "42");
+	await send("A", "null");
+	await send("C", '{"amount":0}');
+	await until("the following order", async () => (await count(db, "orders")) === 3);
+	assert.equal(await total(db), 1200n);
+	assert.equal(db.problems[0]?.count, 2);
+	assert.match(db.problems[0]!.message, /JSON object/);
+	await db.close();
+	const again = await open();
+	assert.equal(await total(again), 1200n);
+	assert.deepEqual(await rowsOf(again, "SELECT amount FROM orders"), ["[0]", "[1150]", "[50]"]);
+	await send("A", null);
+	await send("C", "");
+	await until("both tombstones", async () => (await count(again, "orders")) === 1);
+	assert.equal(await total(again), 50n);
+	assert.deepEqual(again.problems, []);
+});
+
 test("Kafka in and out", async (t) => {
 	const brokers = await startBroker(t);
 	const client = new KafkaClient({ brokers: [brokers] });

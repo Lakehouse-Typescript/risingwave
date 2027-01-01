@@ -41,7 +41,7 @@ function queue(): SourceConnector & SinkConnector & { messages: SourceMessage[];
 		messages,
 		put: (value, key) => messages.push({ value: bytes(value), ...(key === undefined ? {} : { key: bytes(key) }) }),
 		formats: { plain: every, upsert: every, debezium: every, debezium_mongo: ["json"], maxwell: ["json"], canal: ["json"] },
-		includes: ["key", "offset"],
+		includes: ["key", "offset", "payload"],
 		alterable: () => false,
 		async *read({ offsets, signal }) {
 			let at = Number(offsets.get("0") ?? 0);
@@ -220,6 +220,26 @@ test("JSON: what fits is taken, and the rest is NULL", async (t) => {
 		[3, null, null, null, null, null, null, null, null],
 	]);
 	assert.ok(db.problems.length > 0);
+});
+
+test("PLAIN JSON keeps the objects in a mixed array and reports each invalid row", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE j (id int) WITH (connector = 'queue') FORMAT PLAIN ENCODE JSON");
+	q.put([{ id: 1 }, 42, true, null, [], "text", { id: 2 }]);
+	q.put({ id: 3 });
+	await until("the last row", async () => (await rowsOf(db, "SELECT id FROM j WHERE id = 3")).length === 1);
+	assert.deepEqual(await rowsOf(db, "SELECT id FROM j"), ["[1]", "[2]", "[3]"]);
+	assert.equal(db.problems[0]?.count, 5);
+	assert.match(db.problems[0]!.message, /JSON object/);
+});
+
+test("INCLUDE PAYLOAD accepts scalar JSON when there are no named fields to read", async (t) => {
+	const { q, db } = await setup(t);
+	await db.exec("CREATE TABLE j INCLUDE PAYLOAD AS doc WITH (connector = 'queue') FORMAT PLAIN ENCODE JSON");
+	q.put(42);
+	q.put(true);
+	await settled(db, "SELECT doc::varchar FROM j", [["42"], ["true"]]);
+	assert.deepEqual(db.problems, []);
 });
 
 test("UPSERT with keys and tombstones", async (t) => {

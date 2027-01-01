@@ -313,7 +313,8 @@ export class Decoder {
 	private document(rules: JsonRules, change = false): (doc: Json, fallback?: Row) => Row {
 		const readers = this.target.columns.map((c) => jsonReader(c.type, rules));
 		return (doc, fallback) => {
-			if (change && !(doc instanceof JsonObject)) throw new Error("expected a change row as an object");
+			if ((change || this.own.length > 0) && !(doc instanceof JsonObject))
+				throw new Error(change ? "expected a change row as an object" : "expected a JSON object for named columns");
 			return this.row((at, c) => {
 				const v = fieldOf(doc, c.name);
 				if (v === undefined && fallback) return fallback[at]!;
@@ -334,7 +335,13 @@ export class Decoder {
 		return (m) => {
 			if (m.value === null || (upsert && m.value.length === 0)) return this.nothing(upsert);
 			const doc = parse(m.value);
-			return Array.isArray(doc) ? doc.map((x) => ({ row: one(x), deleted: false })) : insert(one(doc));
+			if (!Array.isArray(doc)) return insert(one(doc));
+			const rows: DecodedRow[] = [];
+			for (const item of doc) {
+				const row = this.guard(() => one(item));
+				if (row !== undefined) rows.push({ row, deleted: false });
+			}
+			return rows;
 		};
 	}
 
