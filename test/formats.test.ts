@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import type { RisingWave, SinkConnector, SinkMessage, SourceConnector, SourceMessage } from "../src/index.ts";
 import { compileRecord, type AvroRecord } from "../src/connectors/avro.ts";
 import { ByteReader } from "../src/connectors/bytes.ts";
+import { RecordSplitter } from "../src/connectors/csv.ts";
 import { DataType } from "../src/types/data-type.ts";
 import { openDb, rowsOf, tempDir, until } from "./helpers.ts";
 
@@ -730,4 +731,23 @@ test("a view on a source has what was there when it was made", async (t) => {
 	q.put({ id: 1000 });
 	await settled(db, "SELECT * FROM two", [["501"]]);
 	await settled(db, "SELECT * FROM one", [["501"]]);
+});
+
+test("fragmented CSV preserves byte offsets across escaped quotes, CRLF and an unterminated last line", () => {
+	const input = Buffer.from('1,"a""b\n€"\r\n\r\nlast\r');
+	const splitter = new RecordSplitter(true, 7);
+	const records: [string, number, number][] = [];
+	for (const byte of input) {
+		for (const row of splitter.push(Buffer.of(byte))) records.push([row.toString(), splitter.start, splitter.end]);
+	}
+	assert.equal(splitter.pending, 5);
+	assert.equal(splitter.open, false);
+	for (const row of splitter.finish()) records.push([row.toString(), splitter.start, splitter.end]);
+	assert.deepEqual(records, [
+		['1,"a""b\n€"', 7, 21],
+		["", 21, 23],
+		["last", 23, 28],
+	]);
+	assert.equal(splitter.pending, 0);
+	assert.deepEqual([...splitter.finish()], []);
 });

@@ -5,7 +5,8 @@ const RETURN = 13;
 /** Cuts bytes into records at line breaks. In CSV, a line break inside quotes belongs to the record. */
 export class RecordSplitter {
 	private readonly quotes: boolean;
-	private rest: Buffer = Buffer.alloc(0);
+	private readonly parts: Buffer[] = [];
+	private length = 0;
 	private quoted = false;
 	/** Where the last record starts. */
 	start: number;
@@ -20,25 +21,26 @@ export class RecordSplitter {
 	}
 
 	*push(bytes: Buffer): Generator<Buffer> {
-		const from = this.rest.length;
-		const all = from === 0 ? bytes : Buffer.concat([this.rest, bytes]);
 		let start = 0;
 		if (this.quotes) {
-			for (let i = from; i < all.length; i++) {
-				const c = all[i];
+			for (let i = 0; i < bytes.length; i++) {
+				const c = bytes[i];
 				if (c === QUOTE) this.quoted = !this.quoted;
 				else if (c === NEWLINE && !this.quoted) {
-					yield this.cut(all, start, i);
+					yield this.cut(bytes, start, i);
 					start = i + 1;
 				}
 			}
 		} else {
-			for (let i = all.indexOf(NEWLINE, from); i !== -1; i = all.indexOf(NEWLINE, start)) {
-				yield this.cut(all, start, i);
+			for (let i = bytes.indexOf(NEWLINE); i !== -1; i = bytes.indexOf(NEWLINE, start)) {
+				yield this.cut(bytes, start, i);
 				start = i + 1;
 			}
 		}
-		this.rest = all.subarray(start);
+		if (start < bytes.length) {
+			this.parts.push(bytes.subarray(start));
+			this.length += bytes.length - start;
+		}
 	}
 
 	/** True when a quote has been opened and not closed. */
@@ -48,23 +50,36 @@ export class RecordSplitter {
 
 	/** Number of bytes behind the last line break. */
 	get pending(): number {
-		return this.rest.length;
+		return this.length;
 	}
 
 	/** The last record, when there is no line break behind it. */
 	*finish(): Generator<Buffer> {
-		if (this.rest.length === 0) return;
-		const last = this.rest;
-		this.rest = Buffer.alloc(0);
+		if (this.length === 0) return;
+		const last = this.join();
 		this.start = this.end;
 		this.end += last.length;
 		yield last.at(-1) === RETURN ? last.subarray(0, -1) : last;
 	}
 
-	private cut(all: Buffer, start: number, end: number): Buffer {
+	private cut(bytes: Buffer, start: number, end: number): Buffer {
 		this.start = this.end;
-		this.end += end + 1 - start;
-		return all.subarray(start, end > start && all[end - 1] === RETURN ? end - 1 : end);
+		this.end += this.length + end + 1 - start;
+		if (this.length > 0) {
+			this.parts.push(bytes.subarray(start, end));
+			this.length += end - start;
+			const record = this.join();
+			return record.at(-1) === RETURN ? record.subarray(0, -1) : record;
+		}
+		return bytes.subarray(start, end > start && bytes[end - 1] === RETURN ? end - 1 : end);
+	}
+
+	/** Join fragments once, when the complete record is available. */
+	private join(): Buffer {
+		const record = this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts, this.length);
+		this.parts.length = 0;
+		this.length = 0;
+		return record;
 	}
 }
 
