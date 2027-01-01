@@ -8,11 +8,13 @@ Node.js 22.15+ · [`risingwave` on npm](https://www.npmjs.com/package/risingwave
 
 ## Quick start
 
+Compare the `totals` view before and after a purchase.
+
 ```sh
 npm install risingwave
 ```
 
-Save this as `example.mts` and run `node --experimental-strip-types example.mts`. The program reads the same `totals` view before and after one more purchase.
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
 
 ```ts
 import { RisingWave } from "risingwave";
@@ -51,13 +53,28 @@ Pass `{ dataDir: "./data" }` to `RisingWave.open()` to keep tables and views acr
 
 ## Command line
 
-Use `npx risingwave --help` for options and `npx risingwave --version` to check the installed version.
+Run `npx risingwave --help` to see available options. Run `npx risingwave --version` to check the installed version.
 
 When you move from the embedded example to a server, set `--data-dir` for the saved state and `--port` for clients. Reopen the same directory to check the view after a restart.
 
+## Run the example locally
+
+From the repository root, run `npm run demo` after installing dependencies to try the [local example](examples/quickstart.mts). The order count increases from two to three and the total reaches 47.75.
+
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `risingwave` CLI.
+### Run the local CLI
+
+After `npm install` and `npm run build` in the repository root, use these commands to see the options and version for `risingwave`.
+
+```sh
+npm run --silent cli -- --help
+npm run --silent cli -- --version
+```
+
+### Test the npm archive
+
+Pack the checkout and install the archive in a temporary project. The final command prints the version of `risingwave` from that project.
 
 ```sh
 npm install

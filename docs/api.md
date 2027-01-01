@@ -1,5 +1,9 @@
 # Programming interface
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
+[Open and close](#open-and-close) · [Run statements](#run-statements) · [Follow changes](#follow-changes) · [Connections](#connections) · [Types](#types) · [Functions of your own](#functions-of-your-own) · [Errors](#errors)
+
 Everything here is exported from `risingwave`. The server is in
 `risingwave/server`, and the errors are also in
 `risingwave/errors`.

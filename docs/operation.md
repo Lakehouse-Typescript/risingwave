@@ -1,5 +1,7 @@
 # Operation
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
 ## What is stored when
 
 With `dataDir` and implicit flushing enabled, a write is acknowledged after

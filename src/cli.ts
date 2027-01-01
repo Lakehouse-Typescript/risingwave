@@ -22,7 +22,7 @@ Options:
       --allow-javascript    Allows CREATE FUNCTION with JavaScript code
       --epoch-ms <ms>       How often materialized views show new data (default 1000)
       --run <file>          Runs the SQL in a file first
-      --version             Prints the version
+      --version             Print the installed version
       --help                Prints this text (also -h on its own)
 
 Example:

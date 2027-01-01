@@ -1,5 +1,9 @@
 # SQL
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
+[Tables](#tables) · [Materialized views](#materialized-views) · [Time windows and watermarks](#time-windows-and-watermarks) · [JSON, arrays, structs and maps](#json-arrays-structs-and-maps) · [Functions](#functions) · [Changing things](#changing-things) · [What is different from RisingWave](#what-is-different-from-risingwave) · [What is different from PostgreSQL](#what-is-different-from-postgresql) · [Nullable values in subqueries](#nullable-values-in-subqueries)
+
 The language is that of RisingWave 3.1, so its
 [documentation](https://docs.risingwave.com/sql/overview) applies. This page
 shows the main parts and says what is different.

@@ -1,5 +1,9 @@
 # Connectors
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
+[Kafka](#kafka) · [Formats](#formats) · [Files](#files) · [Webhooks](#webhooks) · [A source of your own](#a-source-of-your-own) · [A sink of your own](#a-sink-of-your-own) · [Secrets](#secrets)
+
 A source brings rows in and a sink sends them out. Both are named in SQL with
 `WITH (connector = '…')`.
 

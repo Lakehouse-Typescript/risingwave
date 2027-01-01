@@ -1,5 +1,7 @@
 # Server and command line
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
 ## From the command line
 
 ```sh
@@ -8,7 +10,7 @@ npx risingwave --data-dir ./data
 
 | Option | |
 |---|---|
-| `-d`, `--data-dir <dir>` | Where the data is kept. Without it, everything is in memory. |
+| `-d`, `--data-dir <dir>` | Choose a directory to persist data. The default keeps all data in memory. |
 | `-p`, `--port <port>` | Default 4566, the port of RisingWave. |
 | `-h`, `--host <host>` | Default 127.0.0.1. |
 | `--auth <how>` | `password` or `trust`. |

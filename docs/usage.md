@@ -1,6 +1,8 @@
 # RisingWave TypeScript — Streaming examples and deployment
 
-[Project and setup](../README.md)
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md)
+
+[Follow the results](#follow-the-results) · [Run it as a server](#run-it-as-a-server) · [Read a stream](#read-a-stream) · [Guides](#guides) · [How it compares with RisingWave](#how-it-compares-with-risingwave) · [Deployment planning](#deployment-planning) · [Finish a subscription](#finish-a-subscription) · [Rebuild after an interruption](#rebuild-after-an-interruption) · [Check error types](#check-error-types) · [Development](#development)
 
 ## Follow the results
 

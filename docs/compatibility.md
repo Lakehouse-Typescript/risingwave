@@ -1,5 +1,7 @@
 # Compatibility with RisingWave
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [CLI](../README.md#command-line) · [Features](../FEATURES.md) · [Guide](usage.md)
+
 ## How it is tested
 
 RisingWave 3.1.2 comes with files of SQL statements and the results they have
